@@ -307,6 +307,7 @@
 
   function renderSetupNotice() {
     const st = S.getState();
+    if (!st.ready) return '';
     if (!st.live) {
       return `
         <div class="setup-banner mb-2">
@@ -576,7 +577,8 @@
     const typeLabel = feed.item_type === 'ACCESSORY' ? 'phụ kiện' : 'chim cảnh & phụ kiện';
     countEl.textContent = `${list.length} ${typeLabel} tại ${feed.district || placeLabel}`;
 
-    if (st.loading) {
+    if (st.loading || !st.ready) {
+      countEl.textContent = `Đang tải danh sách tại ${feed.district || placeLabel}...`;
       wrap.innerHTML = `<div class="listing-list">${Array.from({ length: 4 }).map(() => `<div class="card-panel"><div class="skeleton" style="height:104px;"></div></div>`).join('')}</div>`;
       return;
     }
@@ -613,16 +615,12 @@
           <div class="rail-wrap" id="mid-sp-rail">
             <button type="button" class="rail-arrow prev" aria-label="Cuộn trái">${ic('chevronLeft', 16)}</button>
             <div class="species-strip" data-rail-scroll>
-              ${primarySpecies.map((s) => {
-                const cnt = S.countBySpecies(s.id);
-                return `
+              ${primarySpecies.map((s) => `
                   <button type="button" class="species-tile ${feed.species_id === s.id ? 'active' : ''}" data-pick-sp="${esc(s.id)}">
-                    ${cnt > 0 ? `<span class="sp-count tabular">${cnt}</span>` : ''}
                     <div class="species-icon">${s.image_url ? `<img src="${esc(s.image_url)}" alt="${esc(s.name)}" loading="lazy" />` : esc(s.emoji || '')}</div>
                     <span>${esc(s.name)}</span>
                   </button>
-                `;
-              }).join('')}
+                `).join('')}
             </div>
             <button type="button" class="rail-arrow next" aria-label="Cuộn phải">${ic('chevronRight', 16)}</button>
           </div>
@@ -735,17 +733,13 @@
             <div class="rail-wrap" id="primary-sp-rail">
               <button type="button" class="rail-arrow prev" aria-label="Cuộn trái">${ic('chevronLeft', 16)}</button>
               <div class="species-strip" data-rail-scroll>
-                ${primarySp.map((s) => {
-                  const cnt = S.countBySpecies(s.id);
-                  return `
+                ${primarySp.map((s) => `
                     <div class="species-tile ${feed.species_id === s.id ? 'active' : ''}" data-pick-sp="${esc(s.id)}">
-                      ${cnt > 0 ? `<span class="sp-count tabular">${cnt}</span>` : ''}
                       ${isAdminEdit ? `<button type="button" class="inline-mini-edit" data-ie-sp="${esc(s.id)}" title="Sửa loài">${ic('edit', 12)}</button>` : ''}
                       <div class="species-icon">${s.image_url ? `<img src="${esc(s.image_url)}" alt="${esc(s.name)}" loading="lazy" />` : esc(s.emoji || '')}</div>
                       <span>${esc(s.name)}</span>
                     </div>
-                  `;
-                }).join('')}
+                  `).join('')}
                 ${isAdminEdit ? `
                   <div class="species-tile" id="ie-add-sp-tile">
                     <div class="species-icon" style="border-style:dashed;color:var(--primary);">${ic('plus', 24)}</div>
