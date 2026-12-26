@@ -615,12 +615,16 @@
           <div class="rail-wrap" id="mid-sp-rail">
             <button type="button" class="rail-arrow prev" aria-label="Cuộn trái">${ic('chevronLeft', 16)}</button>
             <div class="species-strip" data-rail-scroll>
-              ${primarySpecies.map((s) => `
+              ${primarySpecies.map((s) => {
+                const cnt = S.countBySpecies(s.id);
+                return `
                   <button type="button" class="species-tile ${feed.species_id === s.id ? 'active' : ''}" data-pick-sp="${esc(s.id)}">
+                    ${cnt > 0 ? `<span class="sp-count tabular">${cnt}</span>` : ''}
                     <div class="species-icon">${s.image_url ? `<img src="${esc(s.image_url)}" alt="${esc(s.name)}" loading="lazy" />` : esc(s.emoji || '')}</div>
                     <span>${esc(s.name)}</span>
                   </button>
-                `).join('')}
+                `;
+              }).join('')}
             </div>
             <button type="button" class="rail-arrow next" aria-label="Cuộn phải">${ic('chevronRight', 16)}</button>
           </div>
@@ -733,13 +737,17 @@
             <div class="rail-wrap" id="primary-sp-rail">
               <button type="button" class="rail-arrow prev" aria-label="Cuộn trái">${ic('chevronLeft', 16)}</button>
               <div class="species-strip" data-rail-scroll>
-                ${primarySp.map((s) => `
+                ${primarySp.map((s) => {
+                  const cnt = S.countBySpecies(s.id);
+                  return `
                     <div class="species-tile ${feed.species_id === s.id ? 'active' : ''}" data-pick-sp="${esc(s.id)}">
+                      ${cnt > 0 ? `<span class="sp-count tabular">${cnt}</span>` : ''}
                       ${isAdminEdit ? `<button type="button" class="inline-mini-edit" data-ie-sp="${esc(s.id)}" title="Sửa loài">${ic('edit', 12)}</button>` : ''}
                       <div class="species-icon">${s.image_url ? `<img src="${esc(s.image_url)}" alt="${esc(s.name)}" loading="lazy" />` : esc(s.emoji || '')}</div>
                       <span>${esc(s.name)}</span>
                     </div>
-                  `).join('')}
+                  `;
+                }).join('')}
                 ${isAdminEdit ? `
                   <div class="species-tile" id="ie-add-sp-tile">
                     <div class="species-icon" style="border-style:dashed;color:var(--primary);">${ic('plus', 24)}</div>
