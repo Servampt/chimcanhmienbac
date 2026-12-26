@@ -10,9 +10,10 @@ window.CCMB_DEFAULTS = {
     display_name: 'Chim Cảnh Miền Bắc',
     slogan: 'Chợ mua bán chim cảnh & phụ kiện uy tín tại Hà Nội và Miền Bắc',
     top_notice: '',
-    accent_color: '#1f5c3e',
+    accent_color: '#1a4f35',
     banner_title: 'Mua bán & giao lưu chim cảnh Miền Bắc',
-    banner_subtitle: 'Xem chim trực tiếp, giao dịch rõ ràng, chỉ mua bán loài nuôi cảnh hợp pháp.'
+    banner_subtitle: 'Xem chim trực tiếp, quay video rõ ràng, hỗ trợ gửi xe khách toàn Miền Bắc.',
+    banner_image_url: ''
   },
   contact: {
     contact_name: 'Ms Phượng',

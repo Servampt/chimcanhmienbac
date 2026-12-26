@@ -229,8 +229,12 @@
               <input class="input" id="lf-video" name="video_url" value="${esc(editListing?.video_url || '')}" placeholder="https://youtube.com/... hoặc chọn file video bên dưới" />
               <div class="flex-gap mt-1">
                 <input type="file" id="lf-video-file" accept="video/mp4,video/webm,video/quicktime" hidden />
-                <button type="button" class="btn btn-sm btn-outline" id="lf-pick-video-btn">🎥 Tải video từ máy (tối đa 45MB)</button>
+                <button type="button" class="btn btn-sm btn-outline" id="lf-pick-video-btn">${window.CCMB_ICONS?.icon('video', 15) || ''} Tải video từ máy (tối đa 45MB)</button>
                 <small class="text-muted" id="lf-video-status">${editListing?.video_url ? 'Đã có video đính kèm.' : 'Không bắt buộc.'}</small>
+              </div>
+              <div class="video-tip">
+                ${window.CCMB_ICONS?.icon('info', 15) || ''}
+                <span>Mẹo tiết kiệm dung lượng: Nếu video <strong>&gt; 25MB</strong> hoặc dài <strong>&gt; 30 giây</strong>, hãy đăng lên <strong>YouTube / TikTok</strong> rồi dán link vào ô trên để video phát nhanh tức thì trên điện thoại.</span>
               </div>
             </div>
 
@@ -238,7 +242,7 @@
               <label>Ảnh thực tế (tối đa 10 ảnh — kéo thả hoặc chọn file, tự nén nhẹ)</label>
               <div class="dropzone" id="lf-dropzone">
                 <input type="file" id="lf-files" accept="image/*" multiple hidden />
-                <div>📷 Bấm chọn ảnh hoặc kéo thả ảnh vào đây</div>
+                <div class="inline-icon-btn" style="justify-content:center;">${window.CCMB_ICONS?.icon('upload', 18) || ''} Bấm chọn ảnh hoặc kéo thả ảnh vào đây</div>
                 <small class="text-muted">Tối đa 10 ảnh • JPG/PNG/WebP • tự động nén dưới 1200px</small>
               </div>
               <div class="upload-previews" id="lf-previews"></div>
@@ -365,6 +369,9 @@
       const file = e.target.files?.[0];
       const statusEl = document.getElementById('lf-video-status');
       if (!file) return;
+      if (file.size > 25 * 1024 * 1024) {
+        showToast('Video > 25MB — khuyên dán link YouTube/TikTok để load nhanh & tiết kiệm dung lượng.', 'info');
+      }
       if (statusEl) statusEl.textContent = 'Đang tải video lên Supabase Storage...';
       const up = await S.uploadListingVideo(file);
       e.target.value = '';

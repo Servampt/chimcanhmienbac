@@ -1,10 +1,13 @@
 // =========================================================
-// chimcanhmienbac — Feature: Social, Liên hệ, Thông báo & Floating Widget
-// Tuyệt đối KHÔNG bịa URL Facebook/Zalo/Hotline giả.
+// chimcanhmienbac — Feature: Social, Hero Banner, Trust Strip,
+// Liên hệ, Thông báo & Floating Zalo Pair
+// Sử dụng SVG icons từ window.CCMB_ICONS (zero emoji thô).
 // =========================================================
 
 (function () {
-  let savedOpenModal = null;
+  function ic(name, size = 16, cls = '') {
+    return window.CCMB_ICONS ? window.CCMB_ICONS.icon(name, size, cls) : '';
+  }
 
   function esc(str) {
     return String(str ?? '')
@@ -25,57 +28,115 @@
     const name = String(c.contact_name || 'Ms Phượng').trim();
     const items = [];
     const hotline = String(c.hotline || '').trim();
-    if (hotline) items.push({ label: `Gọi ${name}: ${hotline}`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', icon: '📞', external: false });
     const hotline2 = String(c.hotline_2 || '').trim();
-    if (hotline2) items.push({ label: `Gọi ${name}: ${hotline2}`, href: `tel:${hotline2.replace(/\s+/g, '')}`, cls: 'phone', icon: '📱', external: false });
     const zalo = safeUrl(c.zalo_url || hotline);
-    if (zalo) items.push({ label: `Zalo ${name} (${hotline || 'Số 1'})`, href: zalo, cls: 'zalo', icon: '💬', external: true });
     const zalo2 = safeUrl(c.zalo_url_2 || hotline2);
-    if (zalo2) items.push({ label: `Zalo ${name} (${hotline2 || 'Số 2'})`, href: zalo2, cls: 'zalo', icon: '💬', external: true });
+
+    if (zalo) items.push({ label: `Chat Zalo ${name} (${hotline || 'Số 1'})`, href: zalo, cls: 'zalo', iconName: 'zalo', external: true });
+    if (zalo2 && zalo2 !== zalo) items.push({ label: `Chat Zalo ${name} (${hotline2 || 'Số 2'})`, href: zalo2, cls: 'zalo', iconName: 'zalo', external: true });
+    if (hotline) items.push({ label: `Gọi ${hotline}`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', iconName: 'phone', external: false });
+    if (hotline2 && hotline2 !== hotline) items.push({ label: `Gọi ${hotline2}`, href: `tel:${hotline2.replace(/\s+/g, '')}`, cls: 'phone', iconName: 'phone', external: false });
+
     const msg = safeUrl(c.messenger_url);
-    if (msg) items.push({ label: 'Nhắn Messenger', href: msg, cls: 'msg', icon: '⚡', external: true });
+    if (msg) items.push({ label: 'Nhắn Messenger', href: msg, cls: 'msg', iconName: 'message', external: true });
     const fp = safeUrl(c.fanpage_url);
-    if (fp) items.push({ label: 'Fanpage Facebook', href: fp, cls: 'fb', icon: '📘', external: true });
+    if (fp) items.push({ label: 'Fanpage Facebook', href: fp, cls: 'fb', iconName: 'facebook', external: true });
     const zg = safeUrl(c.zalo_group_url);
-    if (zg) items.push({ label: 'Nhóm Zalo giao lưu', href: zg, cls: 'zalo', icon: '👥', external: true });
+    if (zg) items.push({ label: 'Nhóm Zalo giao lưu', href: zg, cls: 'zalo', iconName: 'users', external: true });
     const fg = safeUrl(c.fb_group_url);
-    if (fg) items.push({ label: 'Group Facebook Miền Bắc', href: fg, cls: 'fb', icon: '🌐', external: true });
+    if (fg) items.push({ label: 'Group Facebook Miền Bắc', href: fg, cls: 'fb', iconName: 'globe', external: true });
     const tt = safeUrl(c.tiktok_url);
-    if (tt) items.push({ label: 'TikTok', href: tt, cls: 'dark', icon: '🎵', external: true });
+    if (tt) items.push({ label: 'TikTok', href: tt, cls: 'dark', iconName: 'music', external: true });
     const yt = safeUrl(c.youtube_url);
-    if (yt) items.push({ label: 'YouTube', href: yt, cls: 'yt', icon: '▶️', external: true });
+    if (yt) items.push({ label: 'YouTube', href: yt, cls: 'yt', iconName: 'youtube', external: true });
     return items;
   }
 
-  function renderHotContactBanner(contactCfg) {
+  function renderHotContactBanner(contactCfg, brandCfg, isAdminEdit = false) {
     const c = contactCfg || {};
+    const b = brandCfg || {};
     const name = String(c.contact_name || 'Ms Phượng').trim();
     const h1 = String(c.hotline || '0985290542').trim();
     const h2 = String(c.hotline_2 || '0838390083').trim();
     const z1 = safeUrl(c.zalo_url || h1);
     const z2 = safeUrl(c.zalo_url_2 || h2);
+    const bgUrl = safeUrl(b.banner_image_url);
+    const subtitle = b.banner_subtitle || b.slogan || 'Quay video thực tế, giao dịch rõ ràng, hỗ trợ gửi xe khách toàn Miền Bắc.';
+
+    const bambooSvg = `<svg class="hero-bamboo-deco" viewBox="0 0 260 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <g stroke="currentColor" stroke-width="5" stroke-linecap="round">
+        <path d="M165 225 C160 155 170 85 182 -5"/>
+        <path d="M210 225 C206 145 218 75 232 5"/>
+        <path d="M126 225 C124 175 130 130 138 92"/>
+      </g>
+      <g fill="currentColor">
+        <path d="M170 62 C136 52 110 38 98 20 C125 28 152 40 172 58Z"/>
+        <path d="M175 110 C138 102 108 90 92 74 C124 80 152 92 177 107Z"/>
+        <path d="M216 82 C240 66 254 48 260 32 C240 42 222 58 214 78Z"/>
+        <path d="M212 142 C178 134 150 120 138 102 C168 110 194 122 214 139Z"/>
+        <path d="M134 138 C104 132 82 122 68 108 C94 114 118 124 136 135Z"/>
+      </g>
+    </svg>`;
+
     return `
-      <div class="hotline-banner mb-3">
-        <div class="hotline-banner-info">
-          <span class="hotline-pill">Liên hệ mua hàng trực tiếp</span>
-          <h2>Muốn mua tất cả liên hệ qua Zalo: <strong>${esc(name)}</strong></h2>
-          <div class="hotline-numbers tabular">
-            ${h1 ? `<a href="tel:${esc(h1.replace(/\s+/g, ''))}">${esc(h1)}</a>` : ''}
-            ${h1 && h2 ? `<span class="sep">/</span>` : ''}
-            ${h2 ? `<a href="tel:${esc(h2.replace(/\s+/g, ''))}">${esc(h2)}</a>` : ''}
+      <section class="hero-banner ${bgUrl ? 'has-bg-img' : ''}" ${bgUrl ? `style="background-image:url('${esc(bgUrl)}')"` : ''}>
+        ${bgUrl ? '<div class="hero-banner-scrim"></div>' : ''}
+        ${bambooSvg}
+        <div class="hero-banner-info">
+          <div class="flex-gap" style="gap:8px;margin-bottom:2px;">
+            <span class="hero-pill">${ic('zalo', 14)} Tư vấn &amp; Chốt đơn trực tiếp qua Zalo</span>
+            ${isAdminEdit ? `<button type="button" class="btn btn-sm btn-accent" id="hero-inline-edit-btn">${ic('edit', 13)} Sửa banner &amp; liên hệ</button>` : ''}
           </div>
-          ${c.working_hours ? `<small>Giờ hỗ trợ: ${esc(c.working_hours)}${c.address ? ` • ${esc(c.address)}` : ''}</small>` : ''}
+          <h2>Muốn mua tất cả liên hệ qua Zalo: <strong>${esc(name)}</strong></h2>
+          <p class="hero-sub">${esc(subtitle)}</p>
+          <div class="hotline-pills-row">
+            ${h1 ? `
+              <div class="hotline-num-chip">
+                <a class="tabular" href="tel:${esc(h1.replace(/\s+/g, ''))}">${esc(h1)}</a>
+                <button type="button" class="copy-num-btn" data-copy-num="${esc(h1)}" aria-label="Copy số ${esc(h1)}">${ic('copy', 12)} Copy</button>
+              </div>
+            ` : ''}
+            ${h2 && h2 !== h1 ? `
+              <div class="hotline-num-chip">
+                <a class="tabular" href="tel:${esc(h2.replace(/\s+/g, ''))}">${esc(h2)}</a>
+                <button type="button" class="copy-num-btn" data-copy-num="${esc(h2)}" aria-label="Copy số ${esc(h2)}">${ic('copy', 12)} Copy</button>
+              </div>
+            ` : ''}
+          </div>
+          <div class="hero-meta">
+            ${c.working_hours ? `<span>${ic('clock', 13)} Giờ hỗ trợ: ${esc(c.working_hours)}</span>` : ''}
+            ${c.address ? `<span>${ic('mapPin', 13)} ${esc(c.address)}</span>` : ''}
+          </div>
         </div>
-        <div class="hotline-banner-actions">
-          ${z1 ? `<a class="btn btn-accent btn-lg" href="${esc(z1)}" target="_blank" rel="noopener noreferrer">💬 Zalo ${esc(h1)}</a>` : ''}
-          ${z2 ? `<a class="btn btn-outline-light btn-lg" href="${esc(z2)}" target="_blank" rel="noopener noreferrer">💬 Zalo ${esc(h2)}</a>` : ''}
+        <div class="hero-banner-actions">
+          ${z1 ? `<a class="btn btn-zalo btn-lg" href="${esc(z1)}" target="_blank" rel="noopener noreferrer">${ic('zalo', 18)} Chat Zalo ngay</a>` : ''}
+          ${h1 ? `<a class="btn btn-outline-light btn-lg" href="tel:${esc(h1.replace(/\s+/g, ''))}">${ic('phone', 17)} Gọi trực tiếp</a>` : ''}
+          ${z2 && z2 !== z1 ? `<a class="btn btn-outline-light btn-sm" href="${esc(z2)}" target="_blank" rel="noopener noreferrer">${ic('zalo', 15)} Zalo phụ: ${esc(h2)}</a>` : ''}
+        </div>
+      </section>
+
+      <div class="trust-strip" aria-label="Cam kết uy tín">
+        <div class="trust-card">
+          <span class="trust-ic">${ic('video', 19)}</span>
+          <div><strong>Quay video &amp; Xem trực tiếp</strong><small>Xem chim hót thật trước khi chốt</small></div>
+        </div>
+        <div class="trust-card">
+          <span class="trust-ic">${ic('shieldCheck', 19)}</span>
+          <div><strong>Cam kết rõ, bao tật lỗi</strong><small>Mô tả trung thực đúng tình trạng</small></div>
+        </div>
+        <div class="trust-card">
+          <span class="trust-ic">${ic('truck', 19)}</span>
+          <div><strong>Hỗ trợ gửi xe khách</strong><small>Đóng lồng an toàn toàn Miền Bắc</small></div>
+        </div>
+        <div class="trust-card">
+          <span class="trust-ic">${ic('leaf', 19)}</span>
+          <div><strong>Tư vấn cám, lồng &amp; vào lửa</strong><small>Đồng hành chăm chim sau khi mua</small></div>
         </div>
       </div>
     `;
   }
 
-  function mountFloatingContact(S, openModal) {
-    if (typeof openModal === 'function') savedOpenModal = openModal;
+  function mountFloatingContact(S) {
     let root = document.getElementById('ccmb-contact-fab');
     if (!root) {
       root = document.createElement('div');
@@ -83,9 +144,14 @@
       root.className = 'contact-fab-root';
       root.innerHTML = `
         <div class="contact-fab-menu" id="ccmb-fab-menu" role="menu"></div>
-        <button type="button" class="contact-fab-btn" id="ccmb-fab-toggle" aria-label="Liên hệ Admin">
-          💬 <span>Liên hệ</span>
-        </button>
+        <div class="fab-pair">
+          <a class="fab-zalo-btn" id="ccmb-fab-zalo" href="https://zalo.me/0985290542" target="_blank" rel="noopener noreferrer" aria-label="Chat Zalo ngay">
+            ${ic('zalo', 20)} <span>Chat Zalo</span>
+          </a>
+          <button type="button" class="contact-fab-btn" id="ccmb-fab-toggle" aria-label="Mở menu liên hệ nhanh" aria-expanded="false">
+            ${ic('phone', 19)}
+          </button>
+        </div>
       `;
       document.body.appendChild(root);
 
@@ -93,34 +159,48 @@
       const menu = document.getElementById('ccmb-fab-menu');
       toggle.addEventListener('click', (e) => {
         e.stopPropagation();
-        const links = getContactLinks(S.getState().settings.contact);
-        if (!links.length) {
-          location.hash = '#/lien-he';
-          return;
-        }
-        menu.classList.toggle('open');
+        const isOpen = menu.classList.toggle('open');
+        toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
       });
       document.addEventListener('click', (e) => {
-        if (!root.contains(e.target)) menu.classList.remove('open');
+        if (!root.contains(e.target)) {
+          menu.classList.remove('open');
+          toggle.setAttribute('aria-expanded', 'false');
+        }
       });
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') menu.classList.remove('open');
+        if (e.key === 'Escape') {
+          menu.classList.remove('open');
+          toggle.setAttribute('aria-expanded', 'false');
+        }
       });
     }
     renderFloatingMenu(S);
   }
 
   function renderFloatingMenu(S) {
+    const c = S.getState().settings.contact || {};
+    const zaloBtn = document.getElementById('ccmb-fab-zalo');
+    const primaryZalo = safeUrl(c.zalo_url || c.hotline || '0985290542');
+    if (zaloBtn) {
+      if (primaryZalo) {
+        zaloBtn.href = primaryZalo;
+        zaloBtn.style.display = 'inline-flex';
+      } else {
+        zaloBtn.style.display = 'none';
+      }
+    }
     const menu = document.getElementById('ccmb-fab-menu');
     if (!menu) return;
-    const links = getContactLinks(S.getState().settings.contact);
+    const links = getContactLinks(c);
     menu.innerHTML = [
       ...links.map((it) => `
         <a class="fab-item" href="${esc(it.href)}" ${it.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>
-          <span>${it.icon}</span> ${esc(it.label)}
+          <span style="color:${it.cls === 'zalo' ? 'var(--zalo)' : 'var(--primary)'};display:grid;">${ic(it.iconName, 17)}</span>
+          <span>${esc(it.label)}</span>
         </a>
       `),
-      `<a class="fab-item" href="#/lien-he"><span>✉️</span> Gửi tin nhắn cho Admin</a>`
+      `<a class="fab-item" href="#/lien-he"><span style="color:var(--primary);display:grid;">${ic('mail', 17)}</span><span>Gửi tin nhắn cho Admin</span></a>`
     ].join('');
   }
 
@@ -128,7 +208,7 @@
     const st = S.getState();
     const favList = st.listings.filter((l) => st.favorites.has(l.id));
     appEl.innerHTML = `
-      <section class="section">
+      <section class="section fade-in">
         <div class="container">
           <div class="section-head">
             <div>
@@ -139,7 +219,7 @@
           </div>
           ${favList.length
             ? `<div class="listing-grid">${favList.map((l) => renderCard(l, 'grid')).join('')}</div>`
-            : `<div class="empty-state"><div class="emoji">🤍</div><h3>Chưa có tin yêu thích</h3><p>Hãy bấm biểu tượng trái tim trên tin chim bạn ưng ý để lưu lại xem sau.</p><a href="#/" class="btn btn-primary mt-2">Về chợ chim</a></div>`}
+            : `<div class="empty-state"><div class="emoji">${ic('heart', 28)}</div><h3>Chưa có tin yêu thích</h3><p>Hãy bấm biểu tượng trái tim trên tin chim bạn ưng ý để lưu lại xem sau.</p><a href="#/" class="btn btn-primary mt-2">Về chợ chim</a></div>`}
         </div>
       </section>
     `;
@@ -150,9 +230,9 @@
     const st = S.getState();
     if (!st.user?.id) {
       appEl.innerHTML = `
-        <section class="section"><div class="container" style="max-width:600px;">
+        <section class="section fade-in"><div class="container" style="max-width:600px;">
           <div class="empty-state">
-            <div class="emoji">🔔</div>
+            <div class="emoji">${ic('bell', 28)}</div>
             <h3>Đăng nhập để xem thông báo</h3>
             <p>Nhận thông báo khi tin được duyệt, có bình luận mới hoặc có chim mới khớp tìm kiếm đã lưu.</p>
             <button class="btn btn-primary mt-2" type="button" id="noti-login-btn">Đăng nhập</button>
@@ -164,7 +244,7 @@
     }
     const unread = st.notifications.filter((n) => !n.is_read).length;
     appEl.innerHTML = `
-      <section class="section">
+      <section class="section fade-in">
         <div class="container" style="max-width:780px;">
           <div class="section-head">
             <div>
@@ -183,7 +263,7 @@
                   <small class="text-muted">${esc(S.timeAgo(n.created_at))}</small>
                 </div>
               </div>
-            `).join('') : `<div class="empty-state"><div class="emoji">📭</div><h3>Chưa có thông báo nào</h3></div>`}
+            `).join('') : `<div class="empty-state"><div class="emoji">${ic('inbox', 28)}</div><h3>Chưa có thông báo nào</h3></div>`}
           </div>
         </div>
       </section>
@@ -203,7 +283,7 @@
     const c = st.settings.contact || {};
     const links = getContactLinks(c);
     appEl.innerHTML = `
-      <section class="section">
+      <section class="section fade-in">
         <div class="container" style="max-width:980px;">
           <div class="section-head">
             <div>
@@ -238,21 +318,21 @@
                   <label for="ct-msg">Nội dung cần hỗ trợ <span class="req">*</span></label>
                   <textarea class="textarea" id="ct-msg" name="message" rows="4" required placeholder="Mô tả loài chim, tầm giá, khu vực..."></textarea>
                 </div>
-                <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Gửi liên hệ</button>
+                <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">${ic('send', 16)} Gửi liên hệ</button>
               </form>
             </div>
 
             <div class="card-panel">
               <h3 class="mb-2">Kênh liên hệ chính thức</h3>
-              ${c.address ? `<p class="mb-1"><strong>📍 Địa chỉ:</strong> ${esc(c.address)}</p>` : ''}
-              ${c.working_hours ? `<p class="mb-2"><strong>🕒 Giờ hỗ trợ:</strong> ${esc(c.working_hours)}</p>` : ''}
+              ${c.address ? `<p class="mb-1 inline-icon-btn">${ic('mapPin', 15)} <span><strong>Địa chỉ:</strong> ${esc(c.address)}</span></p>` : ''}
+              ${c.working_hours ? `<p class="mb-2 inline-icon-btn">${ic('clock', 15)} <span><strong>Giờ hỗ trợ:</strong> ${esc(c.working_hours)}</span></p>` : ''}
               ${links.length ? `
                 <div class="contact-links-list">
                   ${links.map((it) => `
                     <a class="contact-link-card" href="${esc(it.href)}" ${it.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>
-                      <span class="contact-link-icon">${it.icon}</span>
+                      <span class="contact-link-icon ${it.cls === 'zalo' ? 'zalo' : ''}">${ic(it.iconName, 17)}</span>
                       <strong>${esc(it.label)}</strong>
-                      <span class="text-muted">→</span>
+                      <span class="text-muted">${ic('arrowRight', 15)}</span>
                     </a>
                   `).join('')}
                 </div>

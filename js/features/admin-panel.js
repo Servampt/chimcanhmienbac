@@ -359,9 +359,11 @@
             <div class="field mb-2"><label>Tên logo</label><input class="input" name="name" value="${esc(b.name || '')}" /></div>
             <div class="field mb-2"><label>Tên đầy đủ</label><input class="input" name="display_name" value="${esc(b.display_name || '')}" /></div>
             <div class="field mb-2"><label>Tiêu đề trang chủ</label><input class="input" name="banner_title" value="${esc(b.banner_title || '')}" /></div>
-            <div class="field mb-2"><label>Slogan / Mô tả ngắn</label><input class="input" name="slogan" value="${esc(b.slogan || '')}" /></div>
+            <div class="field mb-2"><label>Phụ đề Hero Banner</label><input class="input" name="banner_subtitle" value="${esc(b.banner_subtitle || '')}" /></div>
+            <div class="field mb-2"><label>Ảnh bìa Hero Banner (URL, tùy chọn)</label><input class="input" name="banner_image_url" value="${esc(b.banner_image_url || '')}" placeholder="https://..." /></div>
+            <div class="field mb-2"><label>Slogan / Mô tả ngắn footer</label><input class="input" name="slogan" value="${esc(b.slogan || '')}" /></div>
             <div class="field mb-2"><label>Thông báo đỉnh trang</label><input class="input" name="top_notice" value="${esc(b.top_notice || '')}" /></div>
-            <div class="field mb-3"><label>Màu nhấn chính</label><input type="color" class="input" name="accent_color" value="${esc(b.accent_color || '#1f5c3e')}" style="height:44px;padding:4px;" /></div>
+            <div class="field mb-3"><label>Màu nhấn chính</label><input type="color" class="input" name="accent_color" value="${esc(b.accent_color || '#1a4f35')}" style="height:44px;padding:4px;" /></div>
             <button type="submit" class="btn btn-primary" style="width:100%;">Lưu thương hiệu</button>
           </form>
 

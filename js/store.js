@@ -630,6 +630,33 @@
     return state.inlineEdit;
   }
 
+  // Recently viewed listings (localStorage, max 8)
+  function loadRecentIds() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('ccmb_recent_ids') || '[]');
+      return Array.isArray(raw) ? raw.filter(Boolean).slice(0, 8) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function pushRecent(id) {
+    if (!id) return;
+    const next = [id, ...loadRecentIds().filter((x) => x !== id)].slice(0, 8);
+    try { localStorage.setItem('ccmb_recent_ids', JSON.stringify(next)); } catch {}
+  }
+
+  function getRecentListings() {
+    return loadRecentIds()
+      .map((id) => state.listings.find((l) => l.id === id))
+      .filter(Boolean);
+  }
+
+  function countBySpecies(speciesId) {
+    if (!speciesId) return 0;
+    return state.listings.filter((l) => l.species_id === speciesId && l.status === 'APPROVED').length;
+  }
+
   window.CCMBStore = {
     getState: () => state,
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -640,6 +667,9 @@
     timeAgo,
     setProvince,
     toggleInlineEdit,
+    pushRecent,
+    getRecentListings,
+    countBySpecies,
     signIn, signUp, signOut, updateProfile,
     uploadListingImage, uploadListingVideo,
     saveListing, patchListing, deleteListing, incrementView,

@@ -13,12 +13,16 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function ic(name, size = 15) {
+    return window.CCMB_ICONS ? window.CCMB_ICONS.icon(name, size) : '';
+  }
+
   function openBrandQuickEdit({ S, openModal, closeModal, showToast, rerender }) {
     const b = S.getState().settings.brand || {};
     openModal(`
       <div class="modal-head">
-        <h3>✎ Chỉnh sửa giao diện &amp; tiêu đề</h3>
-        <button type="button" class="icon-btn" data-close-modal aria-label="Đóng">✕</button>
+        <h3 class="inline-icon-btn">${ic('edit', 17)} Chỉnh sửa giao diện &amp; banner</h3>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
       </div>
       <form id="ie-brand-form">
         <div class="form-grid-2 mb-2">
@@ -26,9 +30,11 @@
           <div class="field"><label>Tên hiển thị đầy đủ</label><input class="input" name="display_name" value="${esc(b.display_name || 'Chim Cảnh Miền Bắc')}" required /></div>
         </div>
         <div class="field mb-2"><label>Tiêu đề chính trang chủ</label><input class="input" name="banner_title" value="${esc(b.banner_title || '')}" /></div>
-        <div class="field mb-2"><label>Mô tả ngắn / Slogan</label><input class="input" name="slogan" value="${esc(b.slogan || '')}" /></div>
+        <div class="field mb-2"><label>Phụ đề Hero Banner</label><input class="input" name="banner_subtitle" value="${esc(b.banner_subtitle || '')}" placeholder="Quay video thực tế, giao dịch rõ ràng..." /></div>
+        <div class="field mb-2"><label>Ảnh bìa Hero Banner (URL, để trống dùng nền xanh rừng)</label><input class="input" name="banner_image_url" value="${esc(b.banner_image_url || '')}" placeholder="https://..." /></div>
+        <div class="field mb-2"><label>Slogan / Mô tả ngắn footer</label><input class="input" name="slogan" value="${esc(b.slogan || '')}" /></div>
         <div class="field mb-2"><label>Thông báo đỉnh trang (để trống để ẩn)</label><input class="input" name="top_notice" value="${esc(b.top_notice || '')}" placeholder="VD: Giao chim tận nơi nội thành Hà Nội cuối tuần" /></div>
-        <div class="field mb-3"><label>Màu nhấn chính</label><input type="color" class="input" name="accent_color" value="${esc(b.accent_color || '#1f5c3e')}" style="height:44px;padding:4px;" /></div>
+        <div class="field mb-3"><label>Màu nhấn chính</label><input type="color" class="input" name="accent_color" value="${esc(b.accent_color || '#1a4f35')}" style="height:44px;padding:4px;" /></div>
         <button type="submit" class="btn btn-primary" style="width:100%;">Lưu thay đổi ngay</button>
       </form>
     `);
