@@ -124,6 +124,7 @@
             <option value="">Tất cả trạng thái</option>
             <option value="PENDING" ${listingFilter.status === 'PENDING' ? 'selected' : ''}>Chờ duyệt</option>
             <option value="APPROVED" ${listingFilter.status === 'APPROVED' ? 'selected' : ''}>Đang bán</option>
+            <option value="RESERVED" ${listingFilter.status === 'RESERVED' ? 'selected' : ''}>Đã cọc / Đang giữ</option>
             <option value="SOLD" ${listingFilter.status === 'SOLD' ? 'selected' : ''}>Đã bán</option>
             <option value="REJECTED" ${listingFilter.status === 'REJECTED' ? 'selected' : ''}>Từ chối</option>
             <option value="HIDDEN" ${listingFilter.status === 'HIDDEN' ? 'selected' : ''}>Đang ẩn</option>
@@ -145,7 +146,7 @@
                   <td>${l.item_type === 'BIRD' ? 'Chim' : 'Phụ kiện'}</td>
                   <td class="tabular"><strong>${esc(S.formatVND(l.price, l.price_negotiable))}</strong></td>
                   <td>${esc(l.district || l.province)}</td>
-                  <td><span class="badge ${l.status === 'APPROVED' ? 'badge-ok' : l.status === 'PENDING' ? 'badge-warn' : 'badge-muted'}">${esc(window.CCMB_LABELS.status[l.status] || l.status)}</span></td>
+                  <td><span class="badge ${l.status === 'APPROVED' ? 'badge-ok' : (l.status === 'PENDING' || l.status === 'RESERVED') ? 'badge-warn' : 'badge-muted'}">${esc(window.CCMB_LABELS.status[l.status] || l.status)}</span></td>
                   <td>
                     <div class="flex-gap" style="gap:4px;">
                       ${l.status === 'PENDING' ? `<button class="btn btn-sm btn-primary" data-ok="${esc(l.id)}">Duyệt</button>` : ''}

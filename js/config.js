@@ -108,6 +108,7 @@ window.CCMB_LABELS = {
   status: {
     PENDING: 'Chờ duyệt',
     APPROVED: 'Đang bán',
+    RESERVED: 'Đã cọc / Đang giữ',
     SOLD: 'Đã bán',
     REJECTED: 'Từ chối',
     HIDDEN: 'Đang ẩn'

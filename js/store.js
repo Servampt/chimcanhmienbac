@@ -91,7 +91,7 @@
         sb.from('species').select('id,name,slug,image_url,emoji,group_type,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('accessory_categories').select('id,name,slug,icon,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('locations').select('id,province,district,is_featured,sort_order').order('sort_order', { ascending: true }),
-        sb.from('listings').select(LISTING_SELECT).in('status', ['APPROVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200)
+        sb.from('listings').select(LISTING_SELECT).in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200)
       ]);
 
       if (listRes.error) {

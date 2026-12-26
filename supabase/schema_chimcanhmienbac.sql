@@ -181,7 +181,7 @@ create table if not exists public.listings (
   contact_phone text not null default '',
   contact_zalo text not null default '',
   seller_type text not null default 'PERSONAL' check (seller_type in ('SHOP', 'PERSONAL')),
-  status text not null default 'PENDING' check (status in ('PENDING', 'APPROVED', 'SOLD', 'REJECTED', 'HIDDEN')),
+  status text not null default 'PENDING' check (status in ('PENDING', 'APPROVED', 'RESERVED', 'SOLD', 'REJECTED', 'HIDDEN')),
   is_pinned boolean not null default false,
   images jsonb not null default '[]'::jsonb,
   video_url text not null default '',
@@ -597,7 +597,7 @@ create policy "site_settings_admin_all" on public.site_settings
 -- listings policies
 drop policy if exists "listings_read_public_or_own" on public.listings;
 create policy "listings_read_public_or_own" on public.listings
-  for select using (status in ('APPROVED', 'SOLD') or user_id = auth.uid() or public.is_admin());
+  for select using (status in ('APPROVED', 'RESERVED', 'SOLD') or user_id = auth.uid() or public.is_admin());
 
 drop policy if exists "listings_insert_auth" on public.listings;
 create policy "listings_insert_auth" on public.listings

@@ -122,6 +122,16 @@
         if (res.ok) rerender();
       });
     });
+    scope.querySelectorAll('[data-adm-reserve]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-adm-reserve');
+        const next = btn.getAttribute('data-status') === 'RESERVED' ? 'APPROVED' : 'RESERVED';
+        const res = await S.patchListing(id, { status: next });
+        showToast(res.ok ? (next === 'RESERVED' ? 'Đã chuyển sang Đã cọc / Đang giữ.' : 'Đã mở bán lại.') : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) rerender();
+      });
+    });
     scope.querySelectorAll('[data-adm-sold]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();

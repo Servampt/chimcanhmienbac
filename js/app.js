@@ -433,7 +433,7 @@
             ${l.is_pinned ? `<span class="pin-tag">${ic('star', 11)} Nổi bật</span>` : ''}
             ${l.video_url ? `<button type="button" class="video-pill-btn" data-quick-video="${esc(l.id)}" aria-label="Xem nhanh video">${ic('play', 10)} Video hót</button>` : ''}
           </div>
-          ${l.status === 'SOLD' ? '<div class="sold-overlay">ĐÃ BÁN</div>' : ''}
+          ${l.status === 'SOLD' ? '<div class="sold-overlay">ĐÃ BÁN</div>' : l.status === 'RESERVED' ? '<div class="reserved-overlay">ĐÃ CỌC / ĐANG GIỮ</div>' : ''}
           <div class="media-badges-bottom">
             <span class="pill-dark">${esc(S.timeAgo(l.created_at))}</span>
             <span class="pill-dark">${ic('camera', 11)} ${imgs.length || 0}</span>
@@ -462,6 +462,7 @@
               <div class="admin-inline-bar">
                 <button type="button" class="btn btn-sm btn-outline" data-adm-edit="${esc(l.id)}">${ic('edit', 13)} Sửa</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${ic('pin', 13)} ${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
+                <button type="button" class="btn btn-sm btn-outline" data-adm-reserve="${esc(l.id)}" data-status="${esc(l.status)}">${l.status === 'RESERVED' ? 'Hủy cọc' : 'Đã cọc'}</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-sold="${esc(l.id)}" data-status="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-hide="${esc(l.id)}" data-status="${esc(l.status)}">${ic(l.status === 'HIDDEN' ? 'eye' : 'eyeOff', 13)} ${l.status === 'HIDDEN' ? 'Hiện' : 'Ẩn'}</button>
                 <button type="button" class="btn btn-sm btn-danger" data-adm-del="${esc(l.id)}" data-title="${esc(l.title)}">${ic('trash', 13)} Xóa</button>
@@ -966,7 +967,7 @@
             <div class="card-panel">
               <div class="flex-between mb-1">
                 <div class="flex-gap">
-                  <span class="badge ${l.status === 'APPROVED' ? 'badge-ok' : 'badge-muted'}">${esc(LBL.status[l.status] || l.status)}</span>
+                  <span class="badge ${l.status === 'APPROVED' ? 'badge-ok' : l.status === 'RESERVED' ? 'badge-warn' : 'badge-muted'}">${esc(LBL.status[l.status] || l.status)}</span>
                   ${l.seller_type === 'SHOP' ? `<span class="badge badge-shop">${ic('shieldCheck', 11)} Shop chính chủ</span>` : ''}
                   ${l.is_pinned ? `<span class="badge badge-warn">${ic('star', 11)} Nổi bật</span>` : ''}
                 </div>
@@ -1014,6 +1015,7 @@
                   <button type="button" class="btn btn-outline" style="flex:1;" id="dt-share-btn">${ic('copy', 15)} Copy mã tin &amp; chia sẻ</button>
                   <button type="button" class="btn btn-outline" id="dt-report-btn">${ic('flag', 15)} Báo cáo</button>
                 </div>
+                ${canEdit ? `<button type="button" class="btn btn-secondary" id="dt-export-card-btn">${ic('camera', 16)} Xuất ảnh đăng Zalo / Facebook</button>` : ''}
                 ${canEdit ? `<a href="#/sua-tin/${esc(l.id)}" class="btn btn-accent">${ic('edit', 15)} Chỉnh sửa tin đăng</a>` : ''}
               </div>
             </div>
@@ -1059,6 +1061,9 @@
     }
 
     document.getElementById('dt-share-btn').addEventListener('click', () => copyText(sharePayload, 'Đã sao chép lời nhắn & link tin đăng!'));
+    document.getElementById('dt-export-card-btn')?.addEventListener('click', () => {
+      window.CCMBShareCard?.openShareCardModal?.({ listing: l, S, openModal, showToast });
+    });
     document.getElementById('dt-zalo-btn')?.addEventListener('click', () => copyText(sharePayload, `Đã copy sẵn mã tin — dán vào Zalo ${contactName} nhé!`));
     document.getElementById('dt-zalo2-btn')?.addEventListener('click', () => copyText(sharePayload, `Đã copy sẵn mã tin — dán vào Zalo ${contactName} nhé!`));
     if (imgs[0]) {

@@ -609,6 +609,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   color: #fff; font-weight: 800; font-size: 0.9rem;
   display: grid; place-items: center; letter-spacing: 0.05em;
 }
+.reserved-overlay {
+  position: absolute; inset: 0; background: rgba(180, 83, 9, 0.58);
+  color: #fff; font-weight: 800; font-size: 0.82rem;
+  display: grid; place-items: center; letter-spacing: 0.04em; text-align: center; padding: 6px;
+}
 
 .lcard-body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
 .lcard.grid .lcard-body { padding: 11px 12px 12px; }

@@ -272,6 +272,7 @@
                     <label for="lf-status">Trạng thái</label>
                     <select class="select" id="lf-status" name="status">
                       <option value="APPROVED" ${(!editListing || editListing.status === 'APPROVED') ? 'selected' : ''}>Đang bán (Công khai)</option>
+                      <option value="RESERVED" ${editListing?.status === 'RESERVED' ? 'selected' : ''}>Đã cọc / Đang giữ</option>
                       <option value="PENDING" ${editListing?.status === 'PENDING' ? 'selected' : ''}>Chờ duyệt</option>
                       <option value="SOLD" ${editListing?.status === 'SOLD' ? 'selected' : ''}>Đã bán</option>
                       <option value="HIDDEN" ${editListing?.status === 'HIDDEN' ? 'selected' : ''}>Đang ẩn</option>
