@@ -9,7 +9,7 @@
   const DEF = window.CCMB_DEFAULTS;
   const listeners = new Set();
 
-  const LISTING_SELECT = 'id,code,user_id,item_type,species_id,accessory_category_id,title,description,price,price_negotiable,age_group,gender,bird_traits,stock_qty,province,district,ward,contact_phone,contact_zalo,seller_type,status,is_pinned,images,video_url,view_count,favorite_count,admin_note,created_at,updated_at,profiles(id,full_name,avatar_url,phone,zalo,is_verified_seller,sold_count,rating_avg,rating_count),species(id,name,slug,emoji),accessory_categories(id,name,slug,icon)';
+  const LISTING_SELECT = 'id,code,user_id,item_type,species_id,accessory_category_id,title,description,price,price_negotiable,age_group,gender,bird_traits,stock_qty,province,district,ward,contact_phone,contact_zalo,seller_type,status,is_pinned,images,video_url,view_count,favorite_count,admin_note,created_at,updated_at,profiles:user_id(id,full_name,avatar_url,phone,zalo,is_verified_seller,sold_count,rating_avg,rating_count),species(id,name,slug,emoji),accessory_categories(id,name,slug,icon)';
   const PROFILE_SELECT = 'id,email,full_name,phone,zalo,avatar_url,province,district,role,is_verified_seller,is_banned,sold_count,rating_avg,rating_count,created_at';
 
   const state = {
@@ -391,7 +391,7 @@
 
   async function fetchComments(listingId) {
     if (!sb || !state.schemaReady) return [];
-    const { data, error } = await sb.from('comments').select('id,content,created_at,user_id,profiles(full_name,avatar_url,role,is_verified_seller)').eq('listing_id', listingId).order('created_at', { ascending: true });
+    const { data, error } = await sb.from('comments').select('id,content,created_at,user_id,profiles:user_id(full_name,avatar_url,role,is_verified_seller)').eq('listing_id', listingId).order('created_at', { ascending: true });
     return error || !Array.isArray(data) ? [] : data;
   }
 
