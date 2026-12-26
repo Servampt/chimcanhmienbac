@@ -574,8 +574,8 @@
 
     const list = getFilteredListings();
     const placeLabel = st.selectedProvince === 'Tất cả' ? 'Miền Bắc' : st.selectedProvince;
-    const typeLabel = feed.item_type === 'ACCESSORY' ? 'phụ kiện' : 'chim cảnh & phụ kiện';
-    countEl.textContent = `${list.length} ${typeLabel} tại ${feed.district || placeLabel}`;
+    const typeLabel = feed.item_type === 'ACCESSORY' ? 'Phụ kiện' : 'Chim cảnh & phụ kiện';
+    countEl.textContent = `${typeLabel} tại ${feed.district || placeLabel}`;
 
     if (st.loading || !st.ready) {
       countEl.textContent = `Đang tải danh sách tại ${feed.district || placeLabel}...`;

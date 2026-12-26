@@ -685,9 +685,60 @@
     saveLocation, deleteLocation,
     updateContactMessage, updateReport,
     fetchAdminUsers,
-    adminSetRole: (userId, role) => adminApi('POST', { action: 'SET_ROLE', userId, role }),
-    adminSetBanned: (userId, isBanned) => adminApi('POST', { action: 'SET_BANNED', userId, isBanned }),
-    adminSetVerified: (userId, isVerified) => adminApi('POST', { action: 'SET_VERIFIED', userId, isVerified }),
-    adminSendNotification: (payload) => adminApi('POST', Object.assign({ action: 'SEND_NOTIFICATION' }, payload))
+    adminSetRole: async (userId, role) => {
+      const res = await adminApi('POST', { action: 'SET_ROLE', userId, role });
+      if (res.ok) return res;
+      if (sb && state.user?.role === 'ADMIN') {
+        const { error } = await sb.from('profiles').update({ role }).eq('id', userId);
+        if (!error) return { ok: true, role };
+        return { ok: false, message: error.message };
+      }
+      return res;
+    },
+    adminSetBanned: async (userId, isBanned) => {
+      const res = await adminApi('POST', { action: 'SET_BANNED', userId, isBanned });
+      if (res.ok) return res;
+      if (sb && state.user?.role === 'ADMIN') {
+        const { error } = await sb.from('profiles').update({ is_banned: Boolean(isBanned) }).eq('id', userId);
+        if (!error) return { ok: true, is_banned: Boolean(isBanned) };
+        return { ok: false, message: error.message };
+      }
+      return res;
+    },
+    adminSetVerified: async (userId, isVerified) => {
+      const res = await adminApi('POST', { action: 'SET_VERIFIED', userId, isVerified });
+      if (res.ok) return res;
+      if (sb && state.user?.role === 'ADMIN') {
+        const { error } = await sb.from('profiles').update({ is_verified_seller: Boolean(isVerified) }).eq('id', userId);
+        if (!error) return { ok: true, is_verified_seller: Boolean(isVerified) };
+        return { ok: false, message: error.message };
+      }
+      return res;
+    },
+    adminSendNotification: async (payload) => {
+      const res = await adminApi('POST', Object.assign({ action: 'SEND_NOTIFICATION' }, payload));
+      if (res.ok) return res;
+      if (sb && state.user?.role === 'ADMIN') {
+        let targetIds = [];
+        if (payload.broadcast) {
+          const { data } = await sb.from('profiles').select('id');
+          targetIds = Array.isArray(data) ? data.map((u) => u.id) : [];
+        } else if (payload.userId) {
+          targetIds = [payload.userId];
+        }
+        if (!targetIds.length) return { ok: true, sent: 0 };
+        const rows = targetIds.map((uid) => ({
+          user_id: uid,
+          title: String(payload.title || '').trim().slice(0, 120),
+          body: String(payload.body || '').trim().slice(0, 500),
+          link: String(payload.link || '#/').trim().slice(0, 200),
+          type: 'SYSTEM'
+        }));
+        const { error } = await sb.from('notifications').insert(rows);
+        if (!error) return { ok: true, sent: rows.length };
+        return { ok: false, message: error.message };
+      }
+      return res;
+    }
   };
 })();
