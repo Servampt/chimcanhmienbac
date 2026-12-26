@@ -685,6 +685,12 @@ drop policy if exists "reports_admin_all" on public.reports;
 create policy "reports_admin_all" on public.reports
   for all using (public.is_admin()) with check (public.is_admin());
 
+-- ---------- 17. Explicit Table Grants for Supabase Data API ----------
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles, public.species, public.accessory_categories, public.locations, public.site_settings, public.listings, public.comments, public.reviews to anon;
+grant select, insert, update, delete on public.profiles, public.species, public.accessory_categories, public.locations, public.site_settings, public.listings, public.favorites, public.saved_searches, public.notifications, public.comments, public.contact_messages, public.reviews, public.reports to authenticated;
+grant insert on public.contact_messages, public.reports to anon;
+
 -- ---------- 16. Storage bucket 'listings' policies (nếu bucket đã tồn tại) ----------
 -- Lưu ý: Tạo bucket public tên 'listings' trong Supabase -> Storage.
 do $$
