@@ -5,7 +5,7 @@
 // =========================================================
 
 (function () {
-  const sb = window.ccmbSb || null;
+  let sb = window.ccmbSb || null;
   const DEF = window.CCMB_DEFAULTS;
   const listeners = new Set();
 
@@ -187,6 +187,10 @@
 
   async function init() {
     applyAccentColor();
+    if (!sb && typeof window.ccmbLoadSupabaseAsync === 'function') {
+      sb = await window.ccmbLoadSupabaseAsync();
+      state.live = Boolean(sb);
+    }
     if (!sb) {
       state.ready = true;
       state.loading = false;
