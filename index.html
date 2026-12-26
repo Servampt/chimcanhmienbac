@@ -3,194 +3,138 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>shopacctghv — Shop Mua Bán, Thu Mua &amp; Ký Gửi Acc Thế Giới Hoa Viên</title>
-  <meta name="description" content="shopacctghv: Hệ thống mua bán tự động, túi mù, vòng quay may mắn, điểm danh Noel nhận quà và ký gửi tài khoản game Thế Giới Hoa Viên uy tín 24/7." />
-  <meta name="theme-color" content="#1f4f3c" />
+  <title>chimcanhmienbac — Chim Cảnh Miền Bắc | Mua bán Chim cảnh &amp; Phụ kiện</title>
+  <meta name="description" content="Chợ mua bán & giao lưu chim cảnh, lồng chim, cám và phụ kiện uy tín tại Hà Nội và Miền Bắc. Xem chim trực tiếp, giao dịch rõ ràng." />
+  <meta name="theme-color" content="#1f5c3e" />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="vi_VN" />
-  <meta property="og:title" content="shopacctghv — Shop Acc Thế Giới Hoa Viên Tự Động 24/7" />
-  <meta property="og:description" content="Mua bán tự động, túi mù, vòng quay may mắn, điểm danh nhận quà và ký gửi acc Thế Giới Hoa Viên an toàn, bảo hành minh bạch." />
+  <meta property="og:title" content="chimcanhmienbac — Chim Cảnh Miền Bắc" />
+  <meta property="og:description" content="Mua bán & giao lưu chim cảnh, phụ kiện nuôi chim tại Hà Nội và Miền Bắc." />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="shopacctghv — Shop Acc Thế Giới Hoa Viên" />
-  <meta name="twitter:description" content="Săn acc đẹp, Deal Giáng Sinh, Túi Mù &amp; Vòng Quay Noel tự động 24/7." />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231f4f3c'/%3E%3Cpath d='M32 10 L36.5 23.5 L50 28 L36.5 32.5 L32 46 L27.5 32.5 L14 28 L27.5 23.5 Z' fill='%23c99535'/%3E%3Ccircle cx='32' cy='28' r='4.5' fill='%23fdfaf6'/%3E%3Ccircle cx='24' cy='48' r='4' fill='%23a82838'/%3E%3Ccircle cx='40' cy='48' r='4' fill='%23a82838'/%3E%3C/svg%3E" />
+  <!--
+    Nếu bạn muốn gắn project Supabase MỚI trực tiếp qua HTML, điền content bên dưới:
+    <meta name="supabase-url" content="https://YOUR_NEW_PROJECT_ID.supabase.co" />
+    <meta name="supabase-anon-key" content="YOUR_ANON_OR_PUBLISHABLE_KEY" />
+  -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231f5c3e'/%3E%3Cpath d='M18 40c2-11 11-18 22-18 4 0 7 1 10 3l-5 5c1 8-6 16-16 17l-11-1z' fill='%23facc15'/%3E%3Ccircle cx='38' cy='27' r='2.4' fill='%231c2320'/%3E%3Cpath d='M48 25l6 2-6 3z' fill='%23f97316'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Lora:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261222-xmas" />
-  <link rel="stylesheet" href="css/christmas.css?v=20261222-xmas" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=20261227-ccmb" />
 </head>
-<body class="theme-christmas">
-  <!-- Header -->
-  <header class="site-header">
-    <div class="container header-inner">
-      <a href="#/" class="brand" aria-label="shopacctghv Trang chủ">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 7.5a4.5 4.5 0 1 1 4.5 4.5M12 7.5A4.5 4.5 0 1 0 7.5 12M12 7.5V9m-4.5 3a4.5 4.5 0 1 0 4.5 4.5M7.5 12H9m3 4.5a4.5 4.5 0 1 0 4.5-4.5M12 16.5V15m4.5-3H15"/>
-            <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
-          </svg>
-        </span>
-        <div>
-          shopacctghv
-          <span class="sub">Thế Giới Hoa Viên</span>
-        </div>
-      </a>
+<body>
+  <div id="top-notice-bar" class="top-notice-bar" style="display:none;"></div>
 
-      <nav class="nav-links" id="desktop-nav" aria-label="Điều hướng chính">
-        <a href="#/" class="nav-link" data-route="/">Trang chủ</a>
-        <a href="#/tai-khoan" class="nav-link" data-route="/tai-khoan">Kho acc</a>
-        <a href="#/san-deal" class="nav-link" data-route="/san-deal">Túi mù &amp; Sale</a>
-        <a href="#/thu-mua-ky-gui" class="nav-link" data-route="/thu-mua-ky-gui">Thu mua / Ký gửi</a>
-        <div class="nav-dropdown">
-          <button type="button" class="nav-link nav-dropdown-btn" id="playground-btn" aria-expanded="false">Sân chơi ▾</button>
-          <div class="nav-dropdown-menu" id="playground-menu">
-            <a href="#/vong-quay">🎡 Vòng quay may mắn</a>
-            <a href="#/diem-danh">🎁 Điểm danh 7 ngày</a>
-            <a href="#/diem-danh">🌸 Tiệm đổi Hoa Xu</a>
-          </div>
-        </div>
-        <a href="#/nap-tien" class="nav-link" data-route="/nap-tien">Nạp tiền</a>
-        <a href="#/huong-dan" class="nav-link" data-route="/huong-dan">Hướng dẫn</a>
-        <a href="#/admin" class="nav-link" data-route="/admin" id="nav-admin-link" style="display:none;">Admin</a>
-      </nav>
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <div class="header-left">
+        <a href="#/" class="brand" aria-label="chimcanhmienbac trang chủ">
+          <span class="brand-mark" aria-hidden="true">🐦</span>
+          <span class="brand-text" id="brand-name-el">chimcanhmienbac</span>
+        </a>
+        <button type="button" class="loc-pill" id="header-loc-btn" aria-label="Chọn khu vực">
+          📍 <span id="header-loc-text">Hà Nội</span> <span class="chev">▾</span>
+        </button>
+      </div>
+
+      <form class="header-search" id="header-search-form" role="search">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input type="search" id="header-search-input" placeholder="Tìm chào mào, cu gáy, lồng chim..." autocomplete="off" />
+      </form>
 
       <div class="header-actions">
-        <a href="#/diem-danh" class="points-pill tabular" id="header-points-pill" title="Hoa Xu tích điểm" style="display:none;">
-          🌸 <span id="header-points">0</span>
-        </a>
-        <button class="wallet-pill" id="header-wallet-btn" type="button" title="Nạp tiền ví">
-          <span class="wallet-label">Ví:</span>
-          <span id="header-balance" class="tabular">—</span>
-          <span aria-hidden="true">+</span>
+        <button type="button" class="btn btn-sm btn-outline inline-edit-toggle" id="header-inline-btn" style="display:none;" title="Bật/tắt chỉnh sửa trực tiếp">
+          ✎ <span>Sửa trực tiếp</span>
         </button>
-        <a href="#/gio-hang" class="icon-btn" title="Giỏ hàng" aria-label="Giỏ hàng">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
-            <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
-          </svg>
-          <span class="icon-badge tabular" id="header-cart-count" style="display:none;">0</span>
+        <a href="#/phu-kien" class="header-link hide-md">Phụ kiện</a>
+        <a href="#/yeu-thich" class="icon-btn" aria-label="Tin yêu thích" title="Yêu thích">
+          ♡<span class="icon-badge" id="header-fav-badge" style="display:none;">0</span>
         </a>
-        <a href="#/ho-so" class="icon-btn" title="Hồ sơ &amp; Lịch sử mua hàng" aria-label="Hồ sơ">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
-            <circle cx="12" cy="7" r="4"/>
-          </svg>
+        <a href="#/thong-bao" class="icon-btn" aria-label="Thông báo" title="Thông báo">
+          🔔<span class="icon-badge danger" id="header-noti-badge" style="display:none;">0</span>
         </a>
-        <button class="icon-btn mobile-menu-btn" id="mobile-menu-btn" type="button" aria-label="Mở menu" aria-expanded="false" aria-controls="mobile-nav">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="21" y2="18"/>
-          </svg>
-        </button>
+        <a href="#/lien-he" class="btn btn-sm btn-outline hide-md">Liên hệ</a>
+        <a href="#/admin" class="btn btn-sm btn-secondary" id="header-admin-link" style="display:none;">Admin</a>
+        <button type="button" class="btn btn-sm btn-outline" id="header-auth-btn">Đăng nhập</button>
+        <a href="#/dang-tin" class="btn btn-sm btn-accent">Đăng tin</a>
       </div>
     </div>
   </header>
 
-  <!-- Mobile Nav Backdrop & Drawer -->
-  <div class="mobile-nav-backdrop" id="mobile-nav-backdrop" aria-hidden="true"></div>
-  <nav class="mobile-nav" id="mobile-nav" aria-label="Menu di động">
-    <a href="#/" class="nav-link" data-route="/">Trang chủ</a>
-    <a href="#/tai-khoan" class="nav-link" data-route="/tai-khoan">Kho acc</a>
-    <a href="#/san-deal" class="nav-link" data-route="/san-deal">Túi mù &amp; Deal Giờ Vàng</a>
-    <a href="#/vong-quay" class="nav-link" data-route="/vong-quay">Vòng quay may mắn</a>
-    <a href="#/diem-danh" class="nav-link" data-route="/diem-danh">Điểm danh &amp; Đổi Hoa Xu</a>
-    <a href="#/thu-mua-ky-gui" class="nav-link" data-route="/thu-mua-ky-gui">Thu mua / Ký gửi</a>
-    <a href="#/nap-tien" class="nav-link" data-route="/nap-tien">Nạp tiền VietQR</a>
-    <a href="#/gio-hang" class="nav-link" data-route="/gio-hang">Giỏ hàng</a>
-    <a href="#/ho-so" class="nav-link" data-route="/ho-so">Hồ sơ &amp; Lịch sử mua</a>
-    <a href="#/huong-dan" class="nav-link" data-route="/huong-dan">Hướng dẫn &amp; Chính sách</a>
-    <a href="#/admin" class="nav-link" data-route="/admin" id="mobile-admin-link" style="display:none;">Quản trị (Admin)</a>
-  </nav>
+  <main id="app" class="site-main" tabindex="-1"></main>
 
-  <!-- Main Content -->
-  <main id="app"></main>
-
-  <!-- Footer -->
-  <footer class="site-footer">
+  <footer class="site-footer" id="site-footer">
     <div class="container">
       <div class="footer-grid">
         <div>
-          <a href="#/" class="brand" style="margin-bottom: 12px;">
-            <span class="brand-mark" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-            </span>
-            <div>shopacctghv<span class="sub">Thế Giới Hoa Viên</span></div>
-          </a>
-          <p style="margin: 0 0 14px; max-width: 320px;">
-            Chuyên mua bán tự động, túi mù, vòng quay may mắn, thu mua và ký gửi tài khoản game Thế Giới Hoa Viên uy tín 24/7.
+          <div class="brand mb-2">
+            <span class="brand-mark">🐦</span>
+            <span class="brand-text" id="footer-brand-name">chimcanhmienbac</span>
+          </div>
+          <p class="footer-desc" id="footer-brand-slogan">
+            Chợ mua bán chim cảnh &amp; phụ kiện uy tín tại Hà Nội và Miền Bắc.
           </p>
-          <div class="footer-theme-controls" id="footer-theme-controls"></div>
+          <p class="footer-legal">
+            Lưu ý: Chỉ giao lưu, mua bán các loài chim cảnh nuôi sinh sản hợp pháp theo quy định bảo vệ động vật hoang dã tại Việt Nam.
+          </p>
         </div>
+
         <div>
-          <h4>Danh mục &amp; Sân chơi</h4>
+          <h4>Loài chim nổi bật</h4>
+          <ul class="footer-links" id="footer-species-links"></ul>
+        </div>
+
+        <div>
+          <h4>Chuyên mục &amp; Chính sách</h4>
           <ul class="footer-links">
-            <li><a href="#/tai-khoan?cat=vip">Acc VIP Cao</a></li>
-            <li><a href="#/san-deal">Túi mù &amp; Flash Sale</a></li>
-            <li><a href="#/vong-quay">Vòng quay may mắn</a></li>
-            <li><a href="#/diem-danh">Điểm danh 7 ngày</a></li>
+            <li><a href="#/">Chợ chim Miền Bắc</a></li>
+            <li><a href="#/phu-kien">Phụ kiện &amp; sản phẩm hỗ trợ</a></li>
+            <li><a href="#/dang-tin">Đăng tin mua bán</a></li>
+            <li><a href="#/lien-he">Liên hệ &amp; ký gửi</a></li>
+            <li><a href="#/admin">Khu vực Quản trị</a></li>
           </ul>
         </div>
+
         <div>
-          <h4>Dịch vụ</h4>
-          <ul class="footer-links">
-            <li><a href="#/thu-mua-ky-gui">Thu mua / Ký gửi acc</a></li>
-            <li><a href="#/nap-tien">Nạp tiền VietQR tự động</a></li>
-            <li><a href="#/ho-so">Lịch sử đơn hàng</a></li>
-            <li><a href="#/admin">Khu vực Admin</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>Hỗ trợ &amp; Chính sách</h4>
-          <ul class="footer-links">
-            <li><a href="#/huong-dan">Hướng dẫn mua &amp; bảo mật</a></li>
-            <li><a href="#/huong-dan">Chính sách bảo hành</a></li>
-            <li><a href="#/thu-mua-ky-gui">Quy định ký gửi (10% phí)</a></li>
-            <li><button type="button" class="link-btn" id="footer-refresh-data">Làm mới dữ liệu</button></li>
-          </ul>
+          <h4>Kết nối &amp; Hỗ trợ</h4>
+          <div id="footer-contact-links" class="footer-contact-links"></div>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 shopacctghv. Kết nối dữ liệu trực tiếp qua <strong>Supabase PostgreSQL</strong> &amp; <strong>Vercel</strong>.</span>
-        <div class="footer-social-row" id="footer-contact-links"></div>
+        <span>© 2026 <strong id="footer-copy-brand">chimcanhmienbac</strong>. Bảo lưu mọi quyền.</span>
+        <button type="button" class="link-btn" id="footer-refresh-btn">↻ Làm mới dữ liệu</button>
       </div>
     </div>
   </footer>
 
-  <!-- Mobile Bottom Navigation Bar (5 tabs) -->
-  <nav class="bottom-nav" id="bottom-nav" aria-label="Điều hướng nhanh trên di động">
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="Điều hướng di động">
     <a href="#/" class="bottom-nav-item" data-route="/"><span>🏠</span><small>Trang chủ</small></a>
-    <a href="#/tai-khoan" class="bottom-nav-item" data-route="/tai-khoan"><span>🌸</span><small>Kho acc</small></a>
-    <a href="#/vong-quay" class="bottom-nav-item" data-route="/vong-quay"><span>🎡</span><small>Vòng quay</small></a>
-    <a href="#/diem-danh" class="bottom-nav-item" data-route="/diem-danh"><span>🎁</span><small>Điểm danh</small></a>
-    <a href="#/ho-so" class="bottom-nav-item" data-route="/ho-so"><span>👤</span><small>Hồ sơ</small></a>
+    <a href="#/phu-kien" class="bottom-nav-item" data-route="/phu-kien"><span>🪺</span><small>Phụ kiện</small></a>
+    <a href="#/dang-tin" class="bottom-nav-item post-cta" data-route="/dang-tin"><span>＋</span><small>Đăng tin</small></a>
+    <a href="#/thong-bao" class="bottom-nav-item" data-route="/thong-bao"><span>🔔</span><small>Thông báo</small></a>
+    <a href="#/ho-so" class="bottom-nav-item" data-route="/ho-so"><span>👤</span><small>Tài khoản</small></a>
   </nav>
 
-  <!-- Modal -->
+  <!-- Modals, Lightbox, Toasts -->
   <div class="modal-backdrop" id="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal" id="modal-box"></div>
   </div>
-
-  <!-- Lightbox -->
-  <div class="modal-backdrop" id="lightbox-backdrop" aria-label="Xem ảnh phóng to">
-    <img id="lightbox-img" class="lightbox-img" src="" alt="Xem ảnh phóng to" />
+  <div class="lightbox-backdrop" id="lightbox-backdrop" aria-hidden="true">
+    <img id="lightbox-img" src="" alt="Xem ảnh phóng to" />
   </div>
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <!-- Toasts -->
-  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
-
-  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script defer src="js/config.js?v=20261222-xmas"></script>
-  <script defer src="js/supabase-client.js?v=20261222-xmas"></script>
-  <script defer src="js/data.js?v=20261222-xmas"></script>
-  <script defer src="js/store.js?v=20261222-xmas"></script>
-  <script defer src="js/features/christmas.js?v=20261222-xmas"></script>
-  <script defer src="js/features/contact.js?v=20261222-xmas"></script>
-  <script defer src="js/features/wheel.js?v=20261222-xmas"></script>
-  <script defer src="js/features/checkin.js?v=20261222-xmas"></script>
-  <script defer src="js/features/shop-extras.js?v=20261222-xmas"></script>
-  <script defer src="js/features/admin-extras.js?v=20261222-xmas"></script>
-  <script defer src="js/app.js?v=20261222-xmas"></script>
+  <!-- Supabase JS SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <!-- App Modules -->
+  <script src="js/config.js?v=20261227-ccmb" defer></script>
+  <script src="js/supabase-client.js?v=20261227-ccmb" defer></script>
+  <script src="js/store.js?v=20261227-ccmb" defer></script>
+  <script src="js/features/listing.js?v=20261227-ccmb" defer></script>
+  <script src="js/features/social.js?v=20261227-ccmb" defer></script>
+  <script src="js/features/inline-edit.js?v=20261227-ccmb" defer></script>
+  <script src="js/features/admin-panel.js?v=20261227-ccmb" defer></script>
+  <script src="js/app.js?v=20261227-ccmb" defer></script>
 </body>
 </html>

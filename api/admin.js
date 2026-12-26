@@ -1,7 +1,8 @@
 // =========================================================
-// Vercel Serverless Function: /api/admin
+// Vercel Serverless Function: /api/admin (chimcanhmienbac)
 // Bảo vệ bằng Supabase JWT + kiểm tra role === 'ADMIN'.
-// Cho phép Admin xem danh sách user, cộng/trừ tiền ví, đổi role.
+// Cho phép Admin xem danh sách user, khóa/mở khóa, tích uy tín,
+// đổi quyền USER/ADMIN và gửi thông báo riêng hoặc toàn web.
 // =========================================================
 
 function safeJsonParse(raw) {
@@ -13,10 +14,10 @@ function safeJsonParse(raw) {
 }
 
 export default async function handler(req, res) {
-  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !serviceKey) {
-    return res.status(500).json({ error: 'Thiếu cấu hình SUPABASE_URL hoặc SUPABASE_SERVICE_ROLE_KEY trên Vercel.' });
+    return res.status(500).json({ error: 'Thiếu SUPABASE_URL hoặc SUPABASE_SERVICE_ROLE_KEY trên Vercel.' });
   }
 
   const authHeader = String(req.headers['authorization'] || '');
@@ -26,7 +27,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    // 1. Xác thực user từ JWT
     const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers: { apikey: serviceKey, Authorization: `Bearer ${token}` }
     });
@@ -38,106 +38,104 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Không đọc được thông tin tài khoản.' });
     }
 
-    // 2. Kiểm tra quyền ADMIN trong bảng profiles
-    const profRes = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(authUser.id)}&select=id,role`, {
-      headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }
-    });
+    const profRes = await fetch(
+      `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(authUser.id)}&select=id,role,is_banned`,
+      { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+    );
     const profs = safeJsonParse(await profRes.text());
-    if (!profRes.ok || !Array.isArray(profs) || profs[0]?.role !== 'ADMIN') {
+    if (!profRes.ok || !Array.isArray(profs) || profs[0]?.role !== 'ADMIN' || profs[0]?.is_banned) {
       return res.status(403).json({ error: 'Chỉ tài khoản ADMIN mới có quyền thực hiện.' });
     }
 
-    // GET: Lấy danh sách users
     if (req.method === 'GET') {
       const usersRes = await fetch(
-        `${supabaseUrl}/rest/v1/profiles?select=id,email,full_name,role,balance,created_at&order=created_at.desc`,
+        `${supabaseUrl}/rest/v1/profiles?select=id,email,full_name,phone,zalo,province,district,role,is_verified_seller,is_banned,sold_count,rating_avg,rating_count,created_at&order=created_at.desc`,
         { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
       );
       const users = safeJsonParse(await usersRes.text());
       if (!usersRes.ok) {
-        return res.status(500).json({ error: 'Không tải được danh sách người dùng.' });
+        return res.status(500).json({ error: 'Không tải được danh sách thành viên.' });
       }
       return res.status(200).json({ ok: true, users: Array.isArray(users) ? users : [] });
     }
 
-    // POST: Cộng/trừ tiền hoặc đổi role
     if (req.method === 'POST') {
-      const { action, userId, amount, note, role } = req.body || {};
-      if (!userId) return res.status(400).json({ error: 'Thiếu userId.' });
-
-      if (action === 'ADJUST_BALANCE') {
-        const delta = Math.trunc(Number(amount));
-        if (!Number.isFinite(delta) || delta === 0) {
-          return res.status(400).json({ error: 'Số tiền điều chỉnh không hợp lệ.' });
-        }
-
-        const targetRes = await fetch(
-          `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=id,balance,email`,
-          { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
-        );
-        const targets = safeJsonParse(await targetRes.text());
-        const target = Array.isArray(targets) ? targets[0] : null;
-        if (!targetRes.ok || !target) return res.status(404).json({ error: 'Không tìm thấy người dùng.' });
-
-        const before = Number(target.balance) || 0;
-        const after = Math.max(0, before + delta);
-        const actualDelta = after - before;
-
-        const updRes = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: serviceKey,
-            Authorization: `Bearer ${serviceKey}`
-          },
-          body: JSON.stringify({ balance: after })
-        });
-        if (!updRes.ok) {
-          return res.status(500).json({ error: 'Không thể cập nhật số dư.' });
-        }
-
-        const refCode = `ADM-${Date.now().toString().slice(-8)}-${Math.floor(Math.random() * 90 + 10)}`;
-        const txRes = await fetch(`${supabaseUrl}/rest/v1/wallet_transactions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: serviceKey,
-            Authorization: `Bearer ${serviceKey}`
-          },
-          body: JSON.stringify({
-            user_id: userId,
-            type: 'ADMIN_ADJUST',
-            amount: actualDelta,
-            balance_before: before,
-            balance_after: after,
-            reference_code: refCode,
-            note: String(note || (actualDelta >= 0 ? 'Admin cộng tiền ví' : 'Admin trừ tiền ví')).slice(0, 160)
-          })
-        });
-        if (!txRes.ok) {
-          console.error('Failed to record ADMIN_ADJUST tx:', txRes.status, await txRes.text());
-        }
-
-        return res.status(200).json({ ok: true, balance: after, delta: actualDelta });
-      }
+      const body = req.body || {};
+      const { action, userId } = body;
 
       if (action === 'SET_ROLE') {
-        if (!['USER', 'ADMIN'].includes(role)) {
-          return res.status(400).json({ error: 'Role không hợp lệ.' });
+        if (!userId || !['USER', 'ADMIN'].includes(body.role)) {
+          return res.status(400).json({ error: 'Thiếu userId hoặc role không hợp lệ.' });
         }
-        const roleRes = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+        const upd = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
           method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: serviceKey,
-            Authorization: `Bearer ${serviceKey}`
-          },
-          body: JSON.stringify({ role })
+          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+          body: JSON.stringify({ role: body.role })
         });
-        if (!roleRes.ok) {
-          return res.status(500).json({ error: 'Không thể cập nhật quyền người dùng.' });
+        if (!upd.ok) return res.status(500).json({ error: 'Không cập nhật được quyền.' });
+        return res.status(200).json({ ok: true, role: body.role });
+      }
+
+      if (action === 'SET_BANNED') {
+        if (!userId || userId === authUser.id) {
+          return res.status(400).json({ error: 'Không thể tự khóa tài khoản đang đăng nhập.' });
         }
-        return res.status(200).json({ ok: true, role });
+        const isBanned = Boolean(body.isBanned);
+        const upd = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+          body: JSON.stringify({ is_banned: isBanned })
+        });
+        if (!upd.ok) return res.status(500).json({ error: 'Không cập nhật được trạng thái khóa.' });
+        return res.status(200).json({ ok: true, is_banned: isBanned });
+      }
+
+      if (action === 'SET_VERIFIED') {
+        if (!userId) return res.status(400).json({ error: 'Thiếu userId.' });
+        const verified = Boolean(body.isVerified);
+        const upd = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+          body: JSON.stringify({ is_verified_seller: verified })
+        });
+        if (!upd.ok) return res.status(500).json({ error: 'Không cập nhật được tích uy tín.' });
+        return res.status(200).json({ ok: true, is_verified_seller: verified });
+      }
+
+      if (action === 'SEND_NOTIFICATION') {
+        const title = String(body.title || '').trim().slice(0, 120);
+        const msgBody = String(body.body || '').trim().slice(0, 500);
+        const link = String(body.link || '').trim().slice(0, 200);
+        if (!title) return res.status(400).json({ error: 'Vui lòng nhập tiêu đề thông báo.' });
+
+        let targetIds = [];
+        if (body.broadcast) {
+          const allRes = await fetch(`${supabaseUrl}/rest/v1/profiles?select=id`, {
+            headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }
+          });
+          const allUsers = safeJsonParse(await allRes.text());
+          targetIds = Array.isArray(allUsers) ? allUsers.map((u) => u.id) : [];
+        } else if (userId) {
+          targetIds = [userId];
+        } else {
+          return res.status(400).json({ error: 'Thiếu người nhận thông báo.' });
+        }
+
+        if (!targetIds.length) return res.status(200).json({ ok: true, sent: 0 });
+        const rows = targetIds.map((uid) => ({
+          user_id: uid,
+          title,
+          body: msgBody,
+          link: link || '#/',
+          type: 'SYSTEM'
+        }));
+        const ins = await fetch(`${supabaseUrl}/rest/v1/notifications`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+          body: JSON.stringify(rows)
+        });
+        if (!ins.ok) return res.status(500).json({ error: 'Không gửi được thông báo.' });
+        return res.status(200).json({ ok: true, sent: rows.length });
       }
 
       return res.status(400).json({ error: 'Action không hợp lệ.' });

@@ -1,0 +1,533 @@
+// =========================================================
+// chimcanhmienbac — Feature: Trang Quản trị toàn diện (#/admin)
+// CRUD: Bài đăng & duyệt hàng loạt, Loài chim, Phụ kiện, Khu vực,
+// Cấu hình website & Liên hệ, Thành viên & Thông báo, Liên hệ & Báo cáo.
+// =========================================================
+
+(function () {
+  let activeTab = 'overview';
+  let listingFilter = { status: '', q: '' };
+  let selectedIds = new Set();
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal }) {
+    const st = S.getState();
+    if (!st.user?.id || st.user.role !== 'ADMIN') {
+      appEl.innerHTML = `
+        <section class="section"><div class="container" style="max-width:580px;">
+          <div class="empty-state">
+            <div class="emoji">🔐</div>
+            <h3>Khu vực Quản trị viên (ADMIN)</h3>
+            <p>${st.user?.id ? 'Tài khoản hiện tại chưa được cấp quyền ADMIN.' : 'Vui lòng đăng nhập bằng tài khoản ADMIN để quản trị chimcanhmienbac.'}</p>
+            ${!st.user?.id ? `<button class="btn btn-primary mt-2" type="button" id="adm-login-btn">Đăng nhập Admin</button>` : `<a href="#/" class="btn btn-outline mt-2">Về trang chủ</a>`}
+          </div>
+        </div></section>
+      `;
+      document.getElementById('adm-login-btn')?.addEventListener('click', () => openAuthModal('login'));
+      return;
+    }
+
+    if (activeTab === 'users' && !st.adminUsersLoaded) {
+      S.fetchAdminUsers().then(() => {
+        if (location.hash.startsWith('#/admin') && activeTab === 'users') {
+          render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+        }
+      });
+    }
+
+    const rerender = () => render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+    const allListings = st.adminListings.length ? st.adminListings : st.listings;
+    const countPending = allListings.filter((l) => l.status === 'PENDING').length;
+    const countActive = allListings.filter((l) => l.status === 'APPROVED').length;
+    const countSold = allListings.filter((l) => l.status === 'SOLD').length;
+    const countNewCt = st.adminContacts.filter((c) => c.status === 'NEW').length;
+    const countOpenRp = st.adminReports.filter((r) => r.status === 'OPEN').length;
+
+    appEl.innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2>Quản trị Chim Cảnh Miền Bắc</h2>
+              <p>Quản lý toàn bộ tin đăng, loài chim, phụ kiện, khu vực, liên hệ &amp; giao diện</p>
+            </div>
+            <div class="flex-gap">
+              <button class="btn ${st.inlineEdit ? 'btn-accent' : 'btn-outline'} btn-sm" type="button" id="adm-toggle-inline">
+                ${st.inlineEdit ? '✓ Đang bật Sửa trực tiếp' : '✎ Bật Sửa trực tiếp'}
+              </button>
+              <a href="#/dang-tin" class="btn btn-primary btn-sm">+ Đăng tin Shop</a>
+            </div>
+          </div>
+
+          <div class="tabs">
+            <button class="tab-btn ${activeTab === 'overview' ? 'active' : ''}" data-atab="overview">Tổng quan</button>
+            <button class="tab-btn ${activeTab === 'listings' ? 'active' : ''}" data-atab="listings">Bài đăng ${countPending ? `<span class="badge badge-danger">${countPending}</span>` : ''}</button>
+            <button class="tab-btn ${activeTab === 'species' ? 'active' : ''}" data-atab="species">Loài chim (${st.species.length})</button>
+            <button class="tab-btn ${activeTab === 'accessories' ? 'active' : ''}" data-atab="accessories">Phụ kiện (${st.accessoryCategories.length})</button>
+            <button class="tab-btn ${activeTab === 'locations' ? 'active' : ''}" data-atab="locations">Khu vực (${st.locations.length})</button>
+            <button class="tab-btn ${activeTab === 'settings' ? 'active' : ''}" data-atab="settings">Cấu hình &amp; Liên hệ</button>
+            <button class="tab-btn ${activeTab === 'users' ? 'active' : ''}" data-atab="users">Thành viên</button>
+            <button class="tab-btn ${activeTab === 'inbox' ? 'active' : ''}" data-atab="inbox">Liên hệ &amp; Báo cáo ${(countNewCt + countOpenRp) ? `<span class="badge badge-danger">${countNewCt + countOpenRp}</span>` : ''}</button>
+          </div>
+
+          <div id="adm-tab-body"></div>
+        </div>
+      </section>
+    `;
+
+    document.getElementById('adm-toggle-inline').addEventListener('click', () => {
+      const on = S.toggleInlineEdit();
+      showToast(on ? 'Đã bật chế độ Chỉnh sửa trực tiếp — về Trang chủ để sửa ngay trên thẻ!' : 'Đã tắt Chỉnh sửa trực tiếp.');
+      rerender();
+    });
+    appEl.querySelectorAll('[data-atab]').forEach((b) => {
+      b.addEventListener('click', () => { activeTab = b.getAttribute('data-atab'); rerender(); });
+    });
+
+    const body = document.getElementById('adm-tab-body');
+
+    if (activeTab === 'overview') {
+      body.innerHTML = `
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-icon green">🟢</div><div><div class="val tabular">${countActive}</div><div class="lbl">Tin đang bán</div></div></div>
+          <div class="stat-card"><div class="stat-icon amber">⏳</div><div><div class="val tabular">${countPending}</div><div class="lbl">Chờ duyệt</div></div></div>
+          <div class="stat-card"><div class="stat-icon red">🏷</div><div><div class="val tabular">${countSold}</div><div class="lbl">Đã bán</div></div></div>
+          <div class="stat-card"><div class="stat-icon green">📩</div><div><div class="val tabular">${countNewCt}</div><div class="lbl">Liên hệ mới</div></div></div>
+          <div class="stat-card"><div class="stat-icon amber">🚩</div><div><div class="val tabular">${countOpenRp}</div><div class="lbl">Báo cáo vi phạm</div></div></div>
+          <div class="stat-card"><div class="stat-icon green">🐦</div><div><div class="val tabular">${st.species.length}</div><div class="lbl">Loài chim</div></div></div>
+        </div>
+        <div class="card-panel mt-3">
+          <h3>Mẹo quản trị nhanh</h3>
+          <p class="text-muted mt-1" style="margin-bottom:0;">
+            Bật <strong>Sửa trực tiếp</strong> ở góc trên để sửa tiêu đề, slogan, thông báo đỉnh, thêm loài chim hoặc ghim / đánh dấu đã bán / xóa tin ngay trên Trang chủ.
+          </p>
+        </div>
+      `;
+    } else if (activeTab === 'listings') {
+      const filtered = allListings.filter((l) => {
+        if (listingFilter.status && l.status !== listingFilter.status) return false;
+        if (listingFilter.q) {
+          const q = listingFilter.q.toLowerCase();
+          if (![l.code, l.title, l.province, l.district, l.profiles?.full_name].some((v) => String(v || '').toLowerCase().includes(q))) return false;
+        }
+        return true;
+      });
+      body.innerHTML = `
+        <div class="admin-toolbar">
+          <input class="input" id="adm-lq" placeholder="Tìm mã tin, tiêu đề, khu vực..." value="${esc(listingFilter.q)}" />
+          <select class="select" id="adm-ls">
+            <option value="">Tất cả trạng thái</option>
+            <option value="PENDING" ${listingFilter.status === 'PENDING' ? 'selected' : ''}>Chờ duyệt</option>
+            <option value="APPROVED" ${listingFilter.status === 'APPROVED' ? 'selected' : ''}>Đang bán</option>
+            <option value="SOLD" ${listingFilter.status === 'SOLD' ? 'selected' : ''}>Đã bán</option>
+            <option value="REJECTED" ${listingFilter.status === 'REJECTED' ? 'selected' : ''}>Từ chối</option>
+            <option value="HIDDEN" ${listingFilter.status === 'HIDDEN' ? 'selected' : ''}>Đang ẩn</option>
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" id="adm-bulk-approve">Duyệt đã chọn (${selectedIds.size})</button>
+          <button type="button" class="btn btn-danger btn-sm" id="adm-bulk-reject">Từ chối đã chọn</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th><input type="checkbox" id="adm-sel-all" /></th><th>Tin đăng</th><th>Loại</th><th>Giá</th><th>Khu vực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${filtered.length ? filtered.map((l) => `
+                <tr>
+                  <td><input type="checkbox" data-sel="${esc(l.id)}" ${selectedIds.has(l.id) ? 'checked' : ''} /></td>
+                  <td style="max-width:260px;">
+                    <strong>${esc(l.title)}</strong>
+                    <div class="text-muted" style="font-size:0.78rem;">${esc(l.code || '')} • ${l.seller_type === 'SHOP' ? 'Shop chính chủ' : esc(l.profiles?.full_name || 'Cá nhân')}${l.is_pinned ? ' • 📌 Ghim' : ''}</div>
+                  </td>
+                  <td>${l.item_type === 'BIRD' ? 'Chim' : 'Phụ kiện'}</td>
+                  <td class="tabular"><strong>${esc(S.formatVND(l.price, l.price_negotiable))}</strong></td>
+                  <td>${esc(l.district || l.province)}</td>
+                  <td><span class="badge ${l.status === 'APPROVED' ? 'badge-ok' : l.status === 'PENDING' ? 'badge-warn' : 'badge-muted'}">${esc(window.CCMB_LABELS.status[l.status] || l.status)}</span></td>
+                  <td>
+                    <div class="flex-gap" style="gap:4px;">
+                      ${l.status === 'PENDING' ? `<button class="btn btn-sm btn-primary" data-ok="${esc(l.id)}">Duyệt</button>` : ''}
+                      <button class="btn btn-sm btn-outline" data-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
+                      <button class="btn btn-sm btn-outline" data-sold="${esc(l.id)}" data-st="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
+                      <a class="btn btn-sm btn-outline" href="#/sua-tin/${esc(l.id)}">Sửa</a>
+                      <button class="btn btn-sm btn-danger" data-del="${esc(l.id)}">Xóa</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : `<tr><td colspan="7" class="text-muted" style="text-align:center;">Không có tin đăng phù hợp.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('adm-lq').addEventListener('change', (e) => { listingFilter.q = e.target.value; rerender(); });
+      document.getElementById('adm-ls').addEventListener('change', (e) => { listingFilter.status = e.target.value; rerender(); });
+      document.getElementById('adm-sel-all').addEventListener('change', (e) => {
+        selectedIds = e.target.checked ? new Set(filtered.map((x) => x.id)) : new Set();
+        rerender();
+      });
+      body.querySelectorAll('[data-sel]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const id = cb.getAttribute('data-sel');
+          if (cb.checked) selectedIds.add(id); else selectedIds.delete(id);
+          document.getElementById('adm-bulk-approve').textContent = `Duyệt đã chọn (${selectedIds.size})`;
+        });
+      });
+      document.getElementById('adm-bulk-approve').addEventListener('click', async () => {
+        if (!selectedIds.size) return showToast('Chưa chọn tin nào.');
+        for (const id of selectedIds) await S.patchListing(id, { status: 'APPROVED' });
+        selectedIds.clear();
+        showToast('Đã duyệt các tin đã chọn!', 'success');
+        rerender();
+      });
+      document.getElementById('adm-bulk-reject').addEventListener('click', async () => {
+        if (!selectedIds.size) return showToast('Chưa chọn tin nào.');
+        for (const id of selectedIds) await S.patchListing(id, { status: 'REJECTED' });
+        selectedIds.clear();
+        showToast('Đã từ chối các tin đã chọn.');
+        rerender();
+      });
+      body.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => {
+        await S.patchListing(b.getAttribute('data-ok'), { status: 'APPROVED' });
+        showToast('Đã duyệt tin!', 'success'); rerender();
+      }));
+      body.querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', async () => {
+        await S.patchListing(b.getAttribute('data-pin'), { is_pinned: b.getAttribute('data-pinned') !== '1' });
+        rerender();
+      }));
+      body.querySelectorAll('[data-sold]').forEach((b) => b.addEventListener('click', async () => {
+        const next = b.getAttribute('data-st') === 'SOLD' ? 'APPROVED' : 'SOLD';
+        await S.patchListing(b.getAttribute('data-sold'), { status: next });
+        rerender();
+      }));
+      body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-del');
+        openConfirmModal({
+          title: 'Xóa tin đăng?',
+          message: 'Tin sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu.',
+          confirmLabel: 'Xóa vĩnh viễn',
+          danger: true,
+          onConfirm: async () => { await S.deleteListing(id); showToast('Đã xóa tin.'); rerender(); }
+        });
+      }));
+    } else if (activeTab === 'species') {
+      body.innerHTML = `
+        <div class="mb-2 flex-between">
+          <p class="text-muted" style="margin:0;">Thêm/sửa loài chim hiển thị ở thanh tìm kiếm, dải icon trang chủ &amp; form đăng tin.</p>
+          <button class="btn btn-primary btn-sm" id="adm-add-sp">+ Thêm loài chim</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Loài</th><th>Nhóm</th><th>Thứ tự</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.species.map((s) => `
+                <tr>
+                  <td><strong>${esc(s.emoji || '🐦')} ${esc(s.name)}</strong></td>
+                  <td>${s.group_type === 'PRIMARY' ? 'Icon chính' : 'Tag phụ'}</td>
+                  <td class="tabular">${s.sort_order}</td>
+                  <td>${s.is_active !== false ? '<span class="badge badge-ok">Hiện</span>' : '<span class="badge badge-muted">Ẩn</span>'}</td>
+                  <td><button class="btn btn-sm btn-outline" data-ed-sp="${esc(s.id)}">Sửa</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('adm-add-sp').addEventListener('click', () => window.CCMBInlineEdit.openSpeciesQuickModal({ S, openModal, closeModal, showToast, rerender }));
+      body.querySelectorAll('[data-ed-sp]').forEach((b) => b.addEventListener('click', () => {
+        const it = st.species.find((x) => x.id === b.getAttribute('data-ed-sp'));
+        window.CCMBInlineEdit.openSpeciesQuickModal({ S, openModal, closeModal, showToast, rerender, item: it });
+      }));
+    } else if (activeTab === 'accessories') {
+      body.innerHTML = `
+        <div class="mb-2 flex-between">
+          <p class="text-muted" style="margin:0;">Danh mục phụ kiện / sản phẩm hỗ trợ nuôi chim.</p>
+          <button class="btn btn-primary btn-sm" id="adm-add-ac">+ Thêm danh mục</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tên danh mục</th><th>Thứ tự</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.accessoryCategories.map((c) => `
+                <tr>
+                  <td><strong>${esc(c.icon || '🧺')} ${esc(c.name)}</strong></td>
+                  <td class="tabular">${c.sort_order}</td>
+                  <td>${c.is_active !== false ? '<span class="badge badge-ok">Hiện</span>' : '<span class="badge badge-muted">Ẩn</span>'}</td>
+                  <td>
+                    <button class="btn btn-sm btn-outline" data-ed-ac="${esc(c.id)}">Sửa</button>
+                    ${!String(c.id).startsWith('ac-') ? `<button class="btn btn-sm btn-danger" data-del-ac="${esc(c.id)}">Xóa</button>` : ''}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      const openAcModal = (item = null) => {
+        openModal(`
+          <div class="modal-head"><h3>${item ? 'Sửa danh mục' : 'Thêm danh mục phụ kiện'}</h3><button class="icon-btn" data-close-modal>✕</button></div>
+          <form id="ac-form">
+            <div class="form-grid-2 mb-2">
+              <div class="field"><label>Tên</label><input class="input" name="name" value="${esc(item?.name || '')}" required /></div>
+              <div class="field"><label>Icon emoji</label><input class="input" name="icon" value="${esc(item?.icon || '🧺')}" /></div>
+            </div>
+            <div class="field mb-2"><label>Thứ tự</label><input type="number" class="input" name="sort_order" value="${item?.sort_order ?? 100}" /></div>
+            <label class="checkbox-row mb-3"><input type="checkbox" name="is_active" ${item?.is_active !== false ? 'checked' : ''} /> Hiển thị công khai</label>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Lưu</button>
+          </form>
+        `);
+        document.getElementById('ac-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = Object.fromEntries(new FormData(e.target).entries());
+          fd.is_active = e.target.querySelector('[name="is_active"]').checked;
+          if (item) fd.id = item.id;
+          const res = await S.saveAccessoryCategory(fd);
+          if (!res.ok) return showToast(res.message, 'error');
+          closeModal(); showToast('Đã lưu danh mục!', 'success'); rerender();
+        });
+      };
+      document.getElementById('adm-add-ac').addEventListener('click', () => openAcModal(null));
+      body.querySelectorAll('[data-ed-ac]').forEach((b) => b.addEventListener('click', () => openAcModal(st.accessoryCategories.find((x) => x.id === b.getAttribute('data-ed-ac')))));
+      body.querySelectorAll('[data-del-ac]').forEach((b) => b.addEventListener('click', async () => {
+        await S.deleteAccessoryCategory(b.getAttribute('data-del-ac'));
+        showToast('Đã xóa danh mục.'); rerender();
+      }));
+    } else if (activeTab === 'locations') {
+      body.innerHTML = `
+        <div class="mb-2 flex-between">
+          <p class="text-muted" style="margin:0;">Tỉnh/Thành Miền Bắc &amp; Quận/Huyện hiển thị trên thanh lọc nhanh.</p>
+          <button class="btn btn-primary btn-sm" id="adm-add-loc">+ Thêm khu vực</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tỉnh / Thành</th><th>Quận / Huyện</th><th>Nổi bật</th><th>Thứ tự</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.locations.map((l) => `
+                <tr>
+                  <td><strong>${esc(l.province)}</strong></td>
+                  <td>${esc(l.district || '—')}</td>
+                  <td>${l.is_featured ? '⭐ Có' : '—'}</td>
+                  <td class="tabular">${l.sort_order}</td>
+                  <td>
+                    <button class="btn btn-sm btn-outline" data-ed-loc="${esc(l.id)}">Sửa</button>
+                    ${!String(l.id).startsWith('loc-') ? `<button class="btn btn-sm btn-danger" data-del-loc="${esc(l.id)}">Xóa</button>` : ''}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      const openLocModal = (item = null) => {
+        openModal(`
+          <div class="modal-head"><h3>${item ? 'Sửa khu vực' : 'Thêm khu vực'}</h3><button class="icon-btn" data-close-modal>✕</button></div>
+          <form id="loc-form">
+            <div class="form-grid-2 mb-2">
+              <div class="field"><label>Tỉnh / Thành</label><input class="input" name="province" value="${esc(item?.province || 'Hà Nội')}" required /></div>
+              <div class="field"><label>Quận / Huyện</label><input class="input" name="district" value="${esc(item?.district || '')}" placeholder="Để trống nếu cả tỉnh" /></div>
+            </div>
+            <div class="field mb-2"><label>Thứ tự</label><input type="number" class="input" name="sort_order" value="${item?.sort_order ?? 100}" /></div>
+            <label class="checkbox-row mb-3"><input type="checkbox" name="is_featured" ${item?.is_featured ? 'checked' : ''} /> Hiển thị chip nổi bật</label>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Lưu khu vực</button>
+          </form>
+        `);
+        document.getElementById('loc-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = Object.fromEntries(new FormData(e.target).entries());
+          fd.is_featured = e.target.querySelector('[name="is_featured"]').checked;
+          if (item) fd.id = item.id;
+          const res = await S.saveLocation(fd);
+          if (!res.ok) return showToast(res.message, 'error');
+          closeModal(); showToast('Đã lưu khu vực!', 'success'); rerender();
+        });
+      };
+      document.getElementById('adm-add-loc').addEventListener('click', () => openLocModal(null));
+      body.querySelectorAll('[data-ed-loc]').forEach((b) => b.addEventListener('click', () => openLocModal(st.locations.find((x) => x.id === b.getAttribute('data-ed-loc')))));
+      body.querySelectorAll('[data-del-loc]').forEach((b) => b.addEventListener('click', async () => {
+        await S.deleteLocation(b.getAttribute('data-del-loc'));
+        showToast('Đã xóa khu vực.'); rerender();
+      }));
+    } else if (activeTab === 'settings') {
+      const b = st.settings.brand || {};
+      const c = st.settings.contact || {};
+      const p = st.settings.posting || {};
+      body.innerHTML = `
+        <div class="two-col">
+          <form class="card-panel" id="adm-brand-form">
+            <h3 class="mb-2">Thương hiệu &amp; Giao diện</h3>
+            <div class="field mb-2"><label>Tên logo</label><input class="input" name="name" value="${esc(b.name || '')}" /></div>
+            <div class="field mb-2"><label>Tên đầy đủ</label><input class="input" name="display_name" value="${esc(b.display_name || '')}" /></div>
+            <div class="field mb-2"><label>Tiêu đề trang chủ</label><input class="input" name="banner_title" value="${esc(b.banner_title || '')}" /></div>
+            <div class="field mb-2"><label>Slogan / Mô tả ngắn</label><input class="input" name="slogan" value="${esc(b.slogan || '')}" /></div>
+            <div class="field mb-2"><label>Thông báo đỉnh trang</label><input class="input" name="top_notice" value="${esc(b.top_notice || '')}" /></div>
+            <div class="field mb-3"><label>Màu nhấn chính</label><input type="color" class="input" name="accent_color" value="${esc(b.accent_color || '#1f5c3e')}" style="height:44px;padding:4px;" /></div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Lưu thương hiệu</button>
+          </form>
+
+          <form class="card-panel" id="adm-contact-form">
+            <h3 class="mb-2">Link Facebook, Zalo &amp; Liên hệ thật</h3>
+            <div class="form-grid-2 mb-2">
+              <div class="field"><label>Hotline</label><input class="input" name="hotline" value="${esc(c.hotline || '')}" placeholder="09xx..." /></div>
+              <div class="field"><label>Giờ hỗ trợ</label><input class="input" name="working_hours" value="${esc(c.working_hours || '')}" /></div>
+            </div>
+            <div class="field mb-2"><label>Link Zalo cá nhân / OA</label><input class="input" name="zalo_url" value="${esc(c.zalo_url || '')}" placeholder="https://zalo.me/..." /></div>
+            <div class="field mb-2"><label>Link Nhóm Zalo</label><input class="input" name="zalo_group_url" value="${esc(c.zalo_group_url || '')}" /></div>
+            <div class="field mb-2"><label>Link Fanpage Facebook</label><input class="input" name="fanpage_url" value="${esc(c.fanpage_url || '')}" /></div>
+            <div class="field mb-2"><label>Link Messenger</label><input class="input" name="messenger_url" value="${esc(c.messenger_url || '')}" /></div>
+            <div class="field mb-2"><label>Link Group Facebook</label><input class="input" name="fb_group_url" value="${esc(c.fb_group_url || '')}" /></div>
+            <div class="field mb-2"><label>Địa chỉ xem chim</label><input class="input" name="address" value="${esc(c.address || '')}" /></div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Lưu liên hệ</button>
+          </form>
+        </div>
+
+        <form class="card-panel mt-3" id="adm-posting-form" style="max-width:560px;">
+          <h3 class="mb-2">Cấu hình kiểm duyệt đăng tin</h3>
+          <label class="checkbox-row mb-2"><input type="checkbox" name="allow_user_posting" ${p.allow_user_posting !== false ? 'checked' : ''} /> Cho phép thành viên thường đăng tin</label>
+          <label class="checkbox-row mb-2"><input type="checkbox" name="require_admin_approval" ${p.require_admin_approval !== false ? 'checked' : ''} /> Bắt buộc Admin duyệt tin thành viên trước khi hiện</label>
+          <label class="checkbox-row mb-3"><input type="checkbox" name="auto_publish_shop" ${p.auto_publish_shop !== false ? 'checked' : ''} /> Tự động công khai tin Shop chính chủ của Admin</label>
+          <button type="submit" class="btn btn-secondary">Lưu cấu hình đăng tin</button>
+        </form>
+      `;
+      document.getElementById('adm-brand-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await S.saveSetting('brand', Object.assign({}, b, Object.fromEntries(new FormData(e.target).entries())));
+        showToast(res.ok ? 'Đã lưu thương hiệu!' : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) rerender();
+      });
+      document.getElementById('adm-contact-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await S.saveSetting('contact', Object.assign({}, c, Object.fromEntries(new FormData(e.target).entries())));
+        showToast(res.ok ? 'Đã lưu thông tin liên hệ!' : res.message, res.ok ? 'success' : 'error');
+        window.CCMBSocial?.renderFloatingMenu?.(S);
+      });
+      document.getElementById('adm-posting-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const next = {
+          allow_user_posting: e.target.querySelector('[name="allow_user_posting"]').checked,
+          require_admin_approval: e.target.querySelector('[name="require_admin_approval"]').checked,
+          auto_publish_shop: e.target.querySelector('[name="auto_publish_shop"]').checked
+        };
+        const res = await S.saveSetting('posting', next);
+        showToast(res.ok ? 'Đã lưu cấu hình đăng tin!' : res.message, res.ok ? 'success' : 'error');
+      });
+    } else if (activeTab === 'users') {
+      body.innerHTML = `
+        <div class="mb-2 flex-between">
+          <p class="text-muted" style="margin:0;">Quản lý thành viên, tích uy tín, khóa tài khoản &amp; gửi thông báo toàn web.</p>
+          <button class="btn btn-primary btn-sm" id="adm-broadcast-btn">📢 Gửi thông báo toàn web</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Thành viên</th><th>Quyền</th><th>Uy tín</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.adminUsers.length ? st.adminUsers.map((u) => `
+                <tr>
+                  <td><strong>${esc(u.full_name || '—')}</strong><div class="text-muted" style="font-size:0.78rem;">${esc(u.email)}</div></td>
+                  <td>${u.role === 'ADMIN' ? '<span class="badge badge-warn">ADMIN</span>' : '<span class="badge badge-muted">USER</span>'}</td>
+                  <td>${u.is_verified_seller ? '✅ Uy tín' : '—'}</td>
+                  <td>${u.is_banned ? '<span class="badge badge-danger">Đã khóa</span>' : '<span class="badge badge-ok">Hoạt động</span>'}</td>
+                  <td>
+                    <div class="flex-gap" style="gap:4px;">
+                      <button class="btn btn-sm btn-outline" data-ver="${esc(u.id)}" data-v="${u.is_verified_seller ? '0' : '1'}">${u.is_verified_seller ? 'Gỡ tích' : 'Cấp tích'}</button>
+                      ${u.id !== st.user.id ? `<button class="btn btn-sm btn-outline" data-ban="${esc(u.id)}" data-b="${u.is_banned ? '0' : '1'}">${u.is_banned ? 'Mở khóa' : 'Khóa'}</button>` : ''}
+                      ${u.id !== st.user.id ? `<button class="btn btn-sm btn-outline" data-role="${esc(u.id)}" data-r="${u.role === 'ADMIN' ? 'USER' : 'ADMIN'}">${u.role === 'ADMIN' ? 'Hạ USER' : 'Đặt ADMIN'}</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : `<tr><td colspan="5" class="text-muted" style="text-align:center;">${st.adminUsersLoaded ? 'Chưa có thành viên.' : 'Đang tải danh sách thành viên...'}</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('adm-broadcast-btn').addEventListener('click', () => {
+        openModal(`
+          <div class="modal-head"><h3>📢 Gửi thông báo toàn web</h3><button class="icon-btn" data-close-modal>✕</button></div>
+          <form id="bc-form">
+            <div class="field mb-2"><label>Tiêu đề</label><input class="input" name="title" required placeholder="VD: Về lô Chào mào đẹp cuối tuần!" /></div>
+            <div class="field mb-2"><label>Nội dung</label><textarea class="textarea" name="body" rows="3"></textarea></div>
+            <div class="field mb-3"><label>Link khi bấm vào</label><input class="input" name="link" value="#/" /></div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Gửi thông báo</button>
+          </form>
+        `);
+        document.getElementById('bc-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = Object.fromEntries(new FormData(e.target).entries());
+          const res = await S.adminSendNotification(Object.assign({ broadcast: true }, fd));
+          if (!res.ok) return showToast(res.message, 'error');
+          closeModal(); showToast(`Đã gửi tới ${res.sent || 0} thành viên!`, 'success');
+        });
+      });
+      body.querySelectorAll('[data-ver]').forEach((b) => b.addEventListener('click', async () => {
+        const res = await S.adminSetVerified(b.getAttribute('data-ver'), b.getAttribute('data-v') === '1');
+        showToast(res.ok ? 'Đã cập nhật tích uy tín.' : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) { await S.fetchAdminUsers(); rerender(); }
+      }));
+      body.querySelectorAll('[data-ban]').forEach((b) => b.addEventListener('click', async () => {
+        const res = await S.adminSetBanned(b.getAttribute('data-ban'), b.getAttribute('data-b') === '1');
+        showToast(res.ok ? 'Đã cập nhật trạng thái khóa.' : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) { await S.fetchAdminUsers(); rerender(); }
+      }));
+      body.querySelectorAll('[data-role]').forEach((b) => b.addEventListener('click', () => {
+        const uid = b.getAttribute('data-role');
+        const nextRole = b.getAttribute('data-r');
+        openConfirmModal({
+          title: `Đổi quyền sang ${nextRole}?`,
+          message: 'Hãy chắc chắn bạn tin tưởng tài khoản này trước khi cấp quyền ADMIN.',
+          confirmLabel: 'Xác nhận',
+          danger: nextRole === 'ADMIN',
+          onConfirm: async () => {
+            const res = await S.adminSetRole(uid, nextRole);
+            showToast(res.ok ? 'Đã đổi quyền.' : res.message, res.ok ? 'success' : 'error');
+            if (res.ok) { await S.fetchAdminUsers(); rerender(); }
+          }
+        });
+      }));
+    } else if (activeTab === 'inbox') {
+      body.innerHTML = `
+        <h3 class="mb-2">Tin nhắn liên hệ (${st.adminContacts.length})</h3>
+        <div class="table-wrap mb-4">
+          <table>
+            <thead><tr><th>Người gửi</th><th>Chủ đề / Nội dung</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.adminContacts.length ? st.adminContacts.map((c) => `
+                <tr>
+                  <td><strong>${esc(c.name)}</strong><div class="text-muted" style="font-size:0.78rem;">${esc(c.phone_or_zalo || c.email || '')}</div></td>
+                  <td><strong>${esc(c.subject || 'Liên hệ')}</strong><div class="text-muted" style="font-size:0.84rem;">${esc(c.message)}</div></td>
+                  <td><span class="badge ${c.status === 'NEW' ? 'badge-warn' : 'badge-ok'}">${esc(c.status)}</span></td>
+                  <td>${c.status === 'NEW' ? `<button class="btn btn-sm btn-primary" data-ct-done="${esc(c.id)}">Đã xử lý</button>` : '—'}</td>
+                </tr>
+              `).join('') : `<tr><td colspan="4" class="text-muted" style="text-align:center;">Chưa có liên hệ nào.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+        <h3 class="mb-2">Báo cáo tin vi phạm (${st.adminReports.length})</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tin bị báo cáo</th><th>Lý do</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.adminReports.length ? st.adminReports.map((r) => `
+                <tr>
+                  <td><a href="#/tin/${esc(r.listing_id)}"><strong>${esc(r.listings?.title || r.listing_id)}</strong></a></td>
+                  <td>${esc(r.reason)} ${r.details ? `<div class="text-muted" style="font-size:0.8rem;">${esc(r.details)}</div>` : ''}</td>
+                  <td><span class="badge ${r.status === 'OPEN' ? 'badge-danger' : 'badge-ok'}">${esc(r.status)}</span></td>
+                  <td>${r.status === 'OPEN' ? `<button class="btn btn-sm btn-outline" data-rp-done="${esc(r.id)}">Đóng báo cáo</button>` : '—'}</td>
+                </tr>
+              `).join('') : `<tr><td colspan="4" class="text-muted" style="text-align:center;">Không có báo cáo vi phạm nào.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+      body.querySelectorAll('[data-ct-done]').forEach((b) => b.addEventListener('click', async () => {
+        await S.updateContactMessage(b.getAttribute('data-ct-done'), 'REPLIED', 'Đã xử lý');
+        showToast('Đã đánh dấu đã xử lý.'); rerender();
+      }));
+      body.querySelectorAll('[data-rp-done]').forEach((b) => b.addEventListener('click', async () => {
+        await S.updateReport(b.getAttribute('data-rp-done'), 'RESOLVED', 'Đã kiểm tra');
+        showToast('Đã đóng báo cáo.'); rerender();
+      }));
+    }
+  }
+
+  window.CCMBAdmin = { render };
+})();

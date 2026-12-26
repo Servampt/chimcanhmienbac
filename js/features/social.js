@@ -1,0 +1,261 @@
+// =========================================================
+// chimcanhmienbac — Feature: Social, Liên hệ, Thông báo & Floating Widget
+// Tuyệt đối KHÔNG bịa URL Facebook/Zalo/Hotline giả.
+// =========================================================
+
+(function () {
+  let savedOpenModal = null;
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function safeUrl(u) {
+    const val = String(u || '').trim();
+    if (!val) return '';
+    if (/^https?:\/\//i.test(val) || /^tel:/i.test(val)) return val;
+    if (/^0\d{8,10}$/.test(val.replace(/\s+/g, ''))) return `https://zalo.me/${val.replace(/\s+/g, '')}`;
+    return '';
+  }
+
+  function getContactLinks(contactCfg) {
+    const c = contactCfg || {};
+    const items = [];
+    const hotline = String(c.hotline || '').trim();
+    if (hotline) items.push({ label: `Gọi Hotline (${hotline})`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', icon: '📞', external: false });
+    const zalo = safeUrl(c.zalo_url);
+    if (zalo) items.push({ label: 'Chat Zalo Admin', href: zalo, cls: 'zalo', icon: '💬', external: true });
+    const msg = safeUrl(c.messenger_url);
+    if (msg) items.push({ label: 'Nhắn Messenger', href: msg, cls: 'msg', icon: '⚡', external: true });
+    const fp = safeUrl(c.fanpage_url);
+    if (fp) items.push({ label: 'Fanpage Facebook', href: fp, cls: 'fb', icon: '📘', external: true });
+    const zg = safeUrl(c.zalo_group_url);
+    if (zg) items.push({ label: 'Nhóm Zalo giao lưu', href: zg, cls: 'zalo', icon: '👥', external: true });
+    const fg = safeUrl(c.fb_group_url);
+    if (fg) items.push({ label: 'Group Facebook Miền Bắc', href: fg, cls: 'fb', icon: '🌐', external: true });
+    const tt = safeUrl(c.tiktok_url);
+    if (tt) items.push({ label: 'TikTok', href: tt, cls: 'dark', icon: '🎵', external: true });
+    const yt = safeUrl(c.youtube_url);
+    if (yt) items.push({ label: 'YouTube', href: yt, cls: 'yt', icon: '▶️', external: true });
+    return items;
+  }
+
+  function mountFloatingContact(S, openModal) {
+    if (typeof openModal === 'function') savedOpenModal = openModal;
+    let root = document.getElementById('ccmb-contact-fab');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'ccmb-contact-fab';
+      root.className = 'contact-fab-root';
+      root.innerHTML = `
+        <div class="contact-fab-menu" id="ccmb-fab-menu" role="menu"></div>
+        <button type="button" class="contact-fab-btn" id="ccmb-fab-toggle" aria-label="Liên hệ Admin">
+          💬 <span>Liên hệ</span>
+        </button>
+      `;
+      document.body.appendChild(root);
+
+      const toggle = document.getElementById('ccmb-fab-toggle');
+      const menu = document.getElementById('ccmb-fab-menu');
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const links = getContactLinks(S.getState().settings.contact);
+        if (!links.length) {
+          location.hash = '#/lien-he';
+          return;
+        }
+        menu.classList.toggle('open');
+      });
+      document.addEventListener('click', (e) => {
+        if (!root.contains(e.target)) menu.classList.remove('open');
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') menu.classList.remove('open');
+      });
+    }
+    renderFloatingMenu(S);
+  }
+
+  function renderFloatingMenu(S) {
+    const menu = document.getElementById('ccmb-fab-menu');
+    if (!menu) return;
+    const links = getContactLinks(S.getState().settings.contact);
+    menu.innerHTML = [
+      ...links.map((it) => `
+        <a class="fab-item" href="${esc(it.href)}" ${it.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>
+          <span>${it.icon}</span> ${esc(it.label)}
+        </a>
+      `),
+      `<a class="fab-item" href="#/lien-he"><span>✉️</span> Gửi tin nhắn cho Admin</a>`
+    ].join('');
+  }
+
+  function renderFavoritesView({ appEl, S, renderCard, bindCardActions }) {
+    const st = S.getState();
+    const favList = st.listings.filter((l) => st.favorites.has(l.id));
+    appEl.innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2>Tin đã lưu yêu thích (${favList.length})</h2>
+              <p>Các tin chim cảnh &amp; phụ kiện bạn đã thả tim</p>
+            </div>
+            <a href="#/" class="btn btn-outline btn-sm">Khám phá thêm</a>
+          </div>
+          ${favList.length
+            ? `<div class="listing-grid">${favList.map((l) => renderCard(l, 'grid')).join('')}</div>`
+            : `<div class="empty-state"><div class="emoji">🤍</div><h3>Chưa có tin yêu thích</h3><p>Hãy bấm biểu tượng trái tim trên tin chim bạn ưng ý để lưu lại xem sau.</p><a href="#/" class="btn btn-primary mt-2">Về chợ chim</a></div>`}
+        </div>
+      </section>
+    `;
+    bindCardActions(appEl);
+  }
+
+  function renderNotificationsView({ appEl, S, openAuthModal }) {
+    const st = S.getState();
+    if (!st.user?.id) {
+      appEl.innerHTML = `
+        <section class="section"><div class="container" style="max-width:600px;">
+          <div class="empty-state">
+            <div class="emoji">🔔</div>
+            <h3>Đăng nhập để xem thông báo</h3>
+            <p>Nhận thông báo khi tin được duyệt, có bình luận mới hoặc có chim mới khớp tìm kiếm đã lưu.</p>
+            <button class="btn btn-primary mt-2" type="button" id="noti-login-btn">Đăng nhập</button>
+          </div>
+        </div></section>
+      `;
+      document.getElementById('noti-login-btn')?.addEventListener('click', () => openAuthModal('login'));
+      return;
+    }
+    const unread = st.notifications.filter((n) => !n.is_read).length;
+    appEl.innerHTML = `
+      <section class="section">
+        <div class="container" style="max-width:780px;">
+          <div class="section-head">
+            <div>
+              <h2>Thông báo của bạn ${unread ? `<span class="badge badge-danger">${unread} mới</span>` : ''}</h2>
+              <p>Cập nhật tin đăng, tìm kiếm đã lưu và tin nhắn từ Admin</p>
+            </div>
+            ${unread ? `<button class="btn btn-outline btn-sm" type="button" id="mark-all-read-btn">Đánh dấu đã đọc tất cả</button>` : ''}
+          </div>
+          <div class="noti-list">
+            ${st.notifications.length ? st.notifications.map((n) => `
+              <div class="noti-item ${n.is_read ? '' : 'unread'}" data-noti-id="${esc(n.id)}" data-noti-link="${esc(n.link || '')}">
+                <div class="noti-dot"></div>
+                <div style="flex:1;min-width:0;">
+                  <strong>${esc(n.title)}</strong>
+                  ${n.body ? `<p>${esc(n.body)}</p>` : ''}
+                  <small class="text-muted">${esc(S.timeAgo(n.created_at))}</small>
+                </div>
+              </div>
+            `).join('') : `<div class="empty-state"><div class="emoji">📭</div><h3>Chưa có thông báo nào</h3></div>`}
+          </div>
+        </div>
+      </section>
+    `;
+    document.getElementById('mark-all-read-btn')?.addEventListener('click', () => S.markNotificationRead('ALL'));
+    appEl.querySelectorAll('[data-noti-id]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        await S.markNotificationRead(el.getAttribute('data-noti-id'));
+        const lnk = el.getAttribute('data-noti-link');
+        if (lnk) location.hash = lnk;
+      });
+    });
+  }
+
+  function renderContactPage({ appEl, S, showToast }) {
+    const st = S.getState();
+    const c = st.settings.contact || {};
+    const links = getContactLinks(c);
+    appEl.innerHTML = `
+      <section class="section">
+        <div class="container" style="max-width:980px;">
+          <div class="section-head">
+            <div>
+              <h2>Liên hệ ${esc(st.settings.brand.display_name || 'Chim Cảnh Miền Bắc')}</h2>
+              <p>Hỗ trợ đặt tìm chim theo yêu cầu, giao lưu, ký gửi bán giúp và giải đáp kỹ thuật</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card-panel">
+              <h3 class="mb-2">Gửi tin nhắn trực tiếp cho Admin</h3>
+              <form id="contact-admin-form">
+                <div class="field mb-2">
+                  <label for="ct-name">Họ tên / Tên Zalo <span class="req">*</span></label>
+                  <input class="input" id="ct-name" name="name" value="${esc(st.user?.full_name || '')}" required placeholder="VD: Anh Minh" />
+                </div>
+                <div class="form-grid-2 mb-2">
+                  <div class="field">
+                    <label for="ct-phone">Số điện thoại / Zalo</label>
+                    <input class="input tabular" id="ct-phone" name="phone_or_zalo" value="${esc(st.user?.zalo || st.user?.phone || '')}" placeholder="09xx xxx xxx" />
+                  </div>
+                  <div class="field">
+                    <label for="ct-email">Email (tùy chọn)</label>
+                    <input type="email" class="input" id="ct-email" name="email" value="${esc(st.user?.email || '')}" />
+                  </div>
+                </div>
+                <div class="field mb-2">
+                  <label for="ct-subject">Chủ đề</label>
+                  <input class="input" id="ct-subject" name="subject" placeholder="VD: Tìm Chào mào bổi thuần / Mua sỉ lồng chim" />
+                </div>
+                <div class="field mb-3">
+                  <label for="ct-msg">Nội dung cần hỗ trợ <span class="req">*</span></label>
+                  <textarea class="textarea" id="ct-msg" name="message" rows="4" required placeholder="Mô tả loài chim, tầm giá, khu vực..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Gửi liên hệ</button>
+              </form>
+            </div>
+
+            <div class="card-panel">
+              <h3 class="mb-2">Kênh liên hệ chính thức</h3>
+              ${c.address ? `<p class="mb-1"><strong>📍 Địa chỉ:</strong> ${esc(c.address)}</p>` : ''}
+              ${c.working_hours ? `<p class="mb-2"><strong>🕒 Giờ hỗ trợ:</strong> ${esc(c.working_hours)}</p>` : ''}
+              ${links.length ? `
+                <div class="contact-links-list">
+                  ${links.map((it) => `
+                    <a class="contact-link-card" href="${esc(it.href)}" ${it.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>
+                      <span class="contact-link-icon">${it.icon}</span>
+                      <strong>${esc(it.label)}</strong>
+                      <span class="text-muted">→</span>
+                    </a>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="empty-inline">
+                  Admin chưa cập nhật link Zalo / Facebook / Hotline công khai. Bạn có thể gửi trực tiếp tin nhắn ở biểu mẫu bên cạnh
+                  ${st.user?.role === 'ADMIN' ? ' hoặc cập nhật tại <a href="#/admin"><strong>Admin → Cấu hình &amp; Liên hệ</strong></a>.' : '.'}
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    document.getElementById('contact-admin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      const fd = new FormData(e.target);
+      const res = await S.submitContact(Object.fromEntries(fd.entries()));
+      btn.disabled = false;
+      if (!res.ok) return showToast(res.message, 'error');
+      showToast('Đã gửi tin nhắn tới Admin! Chúng tôi sẽ phản hồi sớm.', 'success');
+      e.target.reset();
+    });
+  }
+
+  window.CCMBSocial = {
+    safeUrl,
+    getContactLinks,
+    mountFloatingContact,
+    renderFloatingMenu,
+    renderFavoritesView,
+    renderNotificationsView,
+    renderContactPage
+  };
+})();
