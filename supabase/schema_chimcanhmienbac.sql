@@ -8,19 +8,6 @@
 create extension if not exists pgcrypto;
 
 -- ---------- Helper Functions ----------
-create or replace function public.is_admin()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select exists (
-    select 1 from public.profiles
-    where id = auth.uid() and role = 'ADMIN' and coalesce(is_banned, false) = false
-  );
-$$;
-
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -55,6 +42,19 @@ drop trigger if exists trg_profiles_updated_at on public.profiles;
 create trigger trg_profiles_updated_at
   before update on public.profiles
   for each row execute function public.set_updated_at();
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'ADMIN' and coalesce(is_banned, false) = false
+  );
+$$;
 
 -- Auto-create profile when user signs up
 create or replace function public.handle_new_user()
