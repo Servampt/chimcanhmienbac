@@ -15,8 +15,11 @@ window.CCMB_DEFAULTS = {
     banner_subtitle: 'Xem chim trực tiếp, giao dịch rõ ràng, chỉ mua bán loài nuôi cảnh hợp pháp.'
   },
   contact: {
-    hotline: '',
-    zalo_url: '',
+    contact_name: 'Ms Phượng',
+    hotline: '0985290542',
+    hotline_2: '0838390083',
+    zalo_url: 'https://zalo.me/0985290542',
+    zalo_url_2: 'https://zalo.me/0838390083',
     zalo_group_url: '',
     fanpage_url: '',
     fb_group_url: '',
@@ -24,7 +27,7 @@ window.CCMB_DEFAULTS = {
     tiktok_url: '',
     youtube_url: '',
     address: '',
-    working_hours: '08:00 – 21:00'
+    working_hours: '08:00 – 22:00'
   },
   posting: {
     allow_user_posting: true,

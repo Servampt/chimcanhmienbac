@@ -486,6 +486,7 @@
       <section class="section">
         <div class="container">
           ${renderSetupNotice()}
+          ${window.CCMBSocial?.renderHotContactBanner ? window.CCMBSocial.renderHotContactBanner(st.settings.contact) : ''}
 
           <div class="market-box">
             <div class="breadcrumb">
@@ -715,9 +716,12 @@
     const seller = l.profiles || {};
     const sellerName = l.seller_type === 'SHOP' ? (st.settings.brand.display_name || 'Shop chính chủ') : (seller.full_name || 'Thành viên');
     const isFav = st.favorites.has(l.id);
-    const phone = l.contact_phone || seller.phone || (l.seller_type === 'SHOP' ? st.settings.contact.hotline : '');
-    const zaloRaw = l.contact_zalo || seller.zalo || (l.seller_type === 'SHOP' ? st.settings.contact.zalo_url : '');
+    const phone = l.contact_phone || seller.phone || st.settings.contact.hotline || '0985290542';
+    const phone2 = st.settings.contact.hotline_2 || '0838390083';
+    const contactName = st.settings.contact.contact_name || 'Ms Phượng';
+    const zaloRaw = l.contact_zalo || seller.zalo || st.settings.contact.zalo_url || phone;
     const zaloHref = window.CCMBSocial ? window.CCMBSocial.safeUrl(zaloRaw) : '';
+    const zaloHref2 = window.CCMBSocial && phone2 ? window.CCMBSocial.safeUrl(st.settings.contact.zalo_url_2 || phone2) : '';
     const msgHref = l.seller_type === 'SHOP' && window.CCMBSocial ? window.CCMBSocial.safeUrl(st.settings.contact.messenger_url) : '';
     const canEdit = st.user?.id && (st.user.id === l.user_id || st.user.role === 'ADMIN');
     const related = st.listings.filter((x) => x.id !== l.id && ((l.species_id && x.species_id === l.species_id) || x.province === l.province)).slice(0, 4);
@@ -793,10 +797,14 @@
               </div>
 
               <div class="mt-3" style="display:flex;flex-direction:column;gap:8px;">
+                <div class="detail-zalo-box">
+                  <strong>Muốn mua liên hệ Zalo (${esc(contactName)}):</strong>
+                  <div class="tabular" style="font-size:1.15rem;font-weight:800;color:var(--primary);margin-top:2px;">${esc(phone)}${phone2 ? ` / ${esc(phone2)}` : ''}</div>
+                </div>
+                ${zaloHref ? `<a href="${esc(zaloHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-accent btn-lg" id="dt-zalo-btn">💬 Chat Zalo ${esc(phone)} (${esc(contactName)})</a>` : ''}
+                ${zaloHref2 && phone2 !== phone ? `<a href="${esc(zaloHref2)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">💬 Chat Zalo ${esc(phone2)} (${esc(contactName)})</a>` : ''}
                 ${phone ? `<a href="tel:${esc(phone.replace(/\s+/g, ''))}" class="btn btn-primary btn-lg">📞 Gọi ngay: ${esc(phone)}</a>` : ''}
-                ${zaloHref ? `<a href="${esc(zaloHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg" id="dt-zalo-btn">💬 Chat Zalo hỏi tin</a>` : ''}
                 ${msgHref ? `<a href="${esc(msgHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline">⚡ Nhắn Messenger</a>` : ''}
-                ${!phone && !zaloHref && !msgHref ? `<a href="#/lien-he" class="btn btn-primary btn-lg">✉️ Liên hệ Admin hỏi tin này</a>` : ''}
                 <div class="flex-gap">
                   <button type="button" class="btn btn-outline" style="flex:1;" id="dt-share-btn">🔗 Copy link &amp; mã tin</button>
                   <button type="button" class="btn btn-outline" id="dt-report-btn">🚩 Báo cáo</button>
@@ -1008,12 +1016,12 @@
     if (path === '/' || path === '') return renderHome();
     if (path === '/phu-kien') return renderAccessories();
     if (path.startsWith('/tin/')) return renderDetail(path.replace('/tin/', ''));
-    if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, showToast, openAuthModal });
+    if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal });
     if (path.startsWith('/sua-tin/')) {
       const id = path.replace('/sua-tin/', '');
       const st = S.getState();
       const target = st.myListings.find((x) => x.id === id) || st.adminListings.find((x) => x.id === id) || st.listings.find((x) => x.id === id);
-      return window.CCMBListing.renderForm({ appEl, S, showToast, openAuthModal, editListing: target });
+      return window.CCMBListing.renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal, editListing: target });
     }
     if (path === '/yeu-thich') return window.CCMBSocial.renderFavoritesView({ appEl, S, renderCard, bindCardActions });
     if (path === '/thong-bao') return window.CCMBSocial.renderNotificationsView({ appEl, S, openAuthModal });

@@ -249,12 +249,28 @@
     return { ok: true };
   }
 
-  // ---------- Storage Upload (compressed JPEG) ----------
+  // ---------- Storage Upload (compressed JPEG & Video) ----------
   async function uploadListingImage(blob, ext = 'jpg') {
     if (!sb || !state.user?.id) return { ok: false, message: 'Chưa đăng nhập hoặc chưa nối Supabase.' };
     const path = `${state.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const { error } = await sb.storage.from('listings').upload(path, blob, {
       contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}`,
+      upsert: false
+    });
+    if (error) return { ok: false, message: error.message };
+    const { data } = sb.storage.from('listings').getPublicUrl(path);
+    return { ok: true, url: data?.publicUrl || '' };
+  }
+
+  async function uploadListingVideo(file) {
+    if (!sb || !state.user?.id) return { ok: false, message: 'Chưa đăng nhập hoặc chưa nối Supabase.' };
+    if (!file || file.size > 45 * 1024 * 1024) {
+      return { ok: false, message: 'Video vượt quá 45MB. Hãy nén nhẹ hoặc dán link YouTube/TikTok.' };
+    }
+    const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+    const path = `${state.user.id}/videos/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    const { error } = await sb.storage.from('listings').upload(path, file, {
+      contentType: file.type || 'video/mp4',
       upsert: false
     });
     if (error) return { ok: false, message: error.message };
@@ -625,7 +641,7 @@
     setProvince,
     toggleInlineEdit,
     signIn, signUp, signOut, updateProfile,
-    uploadListingImage,
+    uploadListingImage, uploadListingVideo,
     saveListing, patchListing, deleteListing, incrementView,
     toggleFavorite,
     saveSearch, toggleSavedSearch, deleteSavedSearch,

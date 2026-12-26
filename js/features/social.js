@@ -22,11 +22,16 @@
 
   function getContactLinks(contactCfg) {
     const c = contactCfg || {};
+    const name = String(c.contact_name || 'Ms Phượng').trim();
     const items = [];
     const hotline = String(c.hotline || '').trim();
-    if (hotline) items.push({ label: `Gọi Hotline (${hotline})`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', icon: '📞', external: false });
-    const zalo = safeUrl(c.zalo_url);
-    if (zalo) items.push({ label: 'Chat Zalo Admin', href: zalo, cls: 'zalo', icon: '💬', external: true });
+    if (hotline) items.push({ label: `Gọi ${name}: ${hotline}`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', icon: '📞', external: false });
+    const hotline2 = String(c.hotline_2 || '').trim();
+    if (hotline2) items.push({ label: `Gọi ${name}: ${hotline2}`, href: `tel:${hotline2.replace(/\s+/g, '')}`, cls: 'phone', icon: '📱', external: false });
+    const zalo = safeUrl(c.zalo_url || hotline);
+    if (zalo) items.push({ label: `Zalo ${name} (${hotline || 'Số 1'})`, href: zalo, cls: 'zalo', icon: '💬', external: true });
+    const zalo2 = safeUrl(c.zalo_url_2 || hotline2);
+    if (zalo2) items.push({ label: `Zalo ${name} (${hotline2 || 'Số 2'})`, href: zalo2, cls: 'zalo', icon: '💬', external: true });
     const msg = safeUrl(c.messenger_url);
     if (msg) items.push({ label: 'Nhắn Messenger', href: msg, cls: 'msg', icon: '⚡', external: true });
     const fp = safeUrl(c.fanpage_url);
@@ -40,6 +45,33 @@
     const yt = safeUrl(c.youtube_url);
     if (yt) items.push({ label: 'YouTube', href: yt, cls: 'yt', icon: '▶️', external: true });
     return items;
+  }
+
+  function renderHotContactBanner(contactCfg) {
+    const c = contactCfg || {};
+    const name = String(c.contact_name || 'Ms Phượng').trim();
+    const h1 = String(c.hotline || '0985290542').trim();
+    const h2 = String(c.hotline_2 || '0838390083').trim();
+    const z1 = safeUrl(c.zalo_url || h1);
+    const z2 = safeUrl(c.zalo_url_2 || h2);
+    return `
+      <div class="hotline-banner mb-3">
+        <div class="hotline-banner-info">
+          <span class="hotline-pill">Liên hệ mua hàng trực tiếp</span>
+          <h2>Muốn mua tất cả liên hệ qua Zalo: <strong>${esc(name)}</strong></h2>
+          <div class="hotline-numbers tabular">
+            ${h1 ? `<a href="tel:${esc(h1.replace(/\s+/g, ''))}">${esc(h1)}</a>` : ''}
+            ${h1 && h2 ? `<span class="sep">/</span>` : ''}
+            ${h2 ? `<a href="tel:${esc(h2.replace(/\s+/g, ''))}">${esc(h2)}</a>` : ''}
+          </div>
+          ${c.working_hours ? `<small>Giờ hỗ trợ: ${esc(c.working_hours)}${c.address ? ` • ${esc(c.address)}` : ''}</small>` : ''}
+        </div>
+        <div class="hotline-banner-actions">
+          ${z1 ? `<a class="btn btn-accent btn-lg" href="${esc(z1)}" target="_blank" rel="noopener noreferrer">💬 Zalo ${esc(h1)}</a>` : ''}
+          ${z2 ? `<a class="btn btn-outline-light btn-lg" href="${esc(z2)}" target="_blank" rel="noopener noreferrer">💬 Zalo ${esc(h2)}</a>` : ''}
+        </div>
+      </div>
+    `;
   }
 
   function mountFloatingContact(S, openModal) {
@@ -252,6 +284,7 @@
   window.CCMBSocial = {
     safeUrl,
     getContactLinks,
+    renderHotContactBanner,
     mountFloatingContact,
     renderFloatingMenu,
     renderFavoritesView,

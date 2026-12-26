@@ -43,7 +43,7 @@
     return locations.filter((l) => l.province === province && l.district).map((l) => l.district);
   }
 
-  function renderForm({ appEl, S, showToast, openAuthModal, editListing = null, onDone }) {
+  function renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal, editListing = null, onDone }) {
     const st = S.getState();
     if (!st.user?.id) {
       appEl.innerHTML = `
@@ -123,13 +123,17 @@
 
             <div class="form-grid-2 mb-2" id="lf-bird-fields" style="${initType === 'BIRD' ? '' : 'display:none;'}">
               <div class="field">
-                <label for="lf-species">Loài chim <span class="req">*</span></label>
+                <div class="flex-between" style="gap:6px;">
+                  <label for="lf-species">Loài chim <span class="req">*</span></label>
+                  ${isAdmin ? `<button type="button" class="link-btn" style="font-size:0.78rem;" id="lf-quick-add-sp">+ Thêm loài mới</button>` : ''}
+                </div>
                 <select class="select" id="lf-species" name="species_id">
                   <option value="">— Chọn loài chim —</option>
                   ${st.species.filter((s) => s.is_active !== false).map((s) => `
                     <option value="${esc(s.id)}" ${editListing?.species_id === s.id ? 'selected' : ''}>${esc(s.emoji || '🐦')} ${esc(s.name)}</option>
                   `).join('')}
                 </select>
+                ${isAdmin ? `<small class="text-muted" style="font-size:0.75rem;">Chưa có loài cần đăng? Bấm <strong>+ Thêm loài mới</strong> ngay ở trên.</small>` : ''}
               </div>
               <div class="field">
                 <label for="lf-age">Độ tuổi / Tình trạng</label>
@@ -157,7 +161,10 @@
 
             <div class="form-grid-2 mb-2" id="lf-acc-fields" style="${initType === 'ACCESSORY' ? '' : 'display:none;'}">
               <div class="field">
-                <label for="lf-acccat">Danh mục phụ kiện <span class="req">*</span></label>
+                <div class="flex-between" style="gap:6px;">
+                  <label for="lf-acccat">Danh mục phụ kiện <span class="req">*</span></label>
+                  ${isAdmin ? `<button type="button" class="link-btn" style="font-size:0.78rem;" id="lf-quick-add-ac">+ Thêm danh mục</button>` : ''}
+                </div>
                 <select class="select" id="lf-acccat" name="accessory_category_id">
                   <option value="">— Chọn danh mục —</option>
                   ${st.accessoryCategories.filter((c) => c.is_active !== false).map((c) => `
@@ -209,25 +216,30 @@
             <div class="form-grid-2 mb-2">
               <div class="field">
                 <label for="lf-phone">Số điện thoại liên hệ</label>
-                <input class="input tabular" id="lf-phone" name="contact_phone" value="${esc(editListing?.contact_phone || st.user.phone || '')}" placeholder="VD: 09xx xxx xxx" />
+                <input class="input tabular" id="lf-phone" name="contact_phone" value="${esc(editListing?.contact_phone || (isAdmin ? (st.settings.contact.hotline || '0985290542') : (st.user.phone || '')))}" placeholder="VD: 0985290542" />
               </div>
               <div class="field">
                 <label for="lf-zalo">Số Zalo / Link Zalo</label>
-                <input class="input" id="lf-zalo" name="contact_zalo" value="${esc(editListing?.contact_zalo || st.user.zalo || '')}" placeholder="VD: 09xx xxx xxx hoặc https://zalo.me/..." />
+                <input class="input" id="lf-zalo" name="contact_zalo" value="${esc(editListing?.contact_zalo || (isAdmin ? (st.settings.contact.hotline || '0985290542') : (st.user.zalo || '')))}" placeholder="VD: 0985290542 hoặc https://zalo.me/..." />
               </div>
             </div>
 
             <div class="field mb-2">
-              <label for="lf-video">Link video chim hót / bay thực tế (YouTube, TikTok hoặc MP4)</label>
-              <input class="input" id="lf-video" name="video_url" value="${esc(editListing?.video_url || '')}" placeholder="https://..." />
+              <label for="lf-video">Video chim hót / bay thực tế (tải file MP4 trực tiếp hoặc dán link YouTube/TikTok)</label>
+              <input class="input" id="lf-video" name="video_url" value="${esc(editListing?.video_url || '')}" placeholder="https://youtube.com/... hoặc chọn file video bên dưới" />
+              <div class="flex-gap mt-1">
+                <input type="file" id="lf-video-file" accept="video/mp4,video/webm,video/quicktime" hidden />
+                <button type="button" class="btn btn-sm btn-outline" id="lf-pick-video-btn">🎥 Tải video từ máy (tối đa 45MB)</button>
+                <small class="text-muted" id="lf-video-status">${editListing?.video_url ? 'Đã có video đính kèm.' : 'Không bắt buộc.'}</small>
+              </div>
             </div>
 
             <div class="field mb-2">
-              <label>Ảnh thực tế (tối đa 6 ảnh — kéo thả hoặc chọn file, tự nén nhẹ)</label>
+              <label>Ảnh thực tế (tối đa 10 ảnh — kéo thả hoặc chọn file, tự nén nhẹ)</label>
               <div class="dropzone" id="lf-dropzone">
                 <input type="file" id="lf-files" accept="image/*" multiple hidden />
                 <div>📷 Bấm chọn ảnh hoặc kéo thả ảnh vào đây</div>
-                <small class="text-muted">Tối đa 6 ảnh • JPG/PNG/WebP • tự động nén dưới 1200px</small>
+                <small class="text-muted">Tối đa 10 ảnh • JPG/PNG/WebP • tự động nén dưới 1200px</small>
               </div>
               <div class="upload-previews" id="lf-previews"></div>
               <div class="field mt-1">
@@ -333,8 +345,8 @@
 
     async function handleFiles(fileList) {
       const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
-      const remain = Math.max(0, 6 - mediaItems.length);
-      if (!remain) return showToast('Tối đa 6 ảnh cho mỗi tin đăng.', 'error');
+      const remain = Math.max(0, 10 - mediaItems.length);
+      if (!remain) return showToast('Tối đa 10 ảnh cho mỗi tin đăng.', 'error');
       for (const f of files.slice(0, remain)) {
         try {
           const item = await compressToBlob(f);
@@ -345,6 +357,86 @@
       }
       renderPreviews();
     }
+
+    document.getElementById('lf-pick-video-btn')?.addEventListener('click', () => {
+      document.getElementById('lf-video-file')?.click();
+    });
+    document.getElementById('lf-video-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      const statusEl = document.getElementById('lf-video-status');
+      if (!file) return;
+      if (statusEl) statusEl.textContent = 'Đang tải video lên Supabase Storage...';
+      const up = await S.uploadListingVideo(file);
+      e.target.value = '';
+      if (!up.ok) {
+        if (statusEl) statusEl.textContent = up.message || 'Không tải được video.';
+        return showToast(up.message || 'Không tải được video.', 'error');
+      }
+      document.getElementById('lf-video').value = up.url;
+      if (statusEl) statusEl.textContent = '✓ Đã tải video thành công!';
+      showToast('Đã tải video lên thành công!', 'success');
+    });
+
+    document.getElementById('lf-quick-add-sp')?.addEventListener('click', () => {
+      if (typeof openModal !== 'function') return;
+      openModal(`
+        <div class="modal-head"><h3>+ Thêm loài chim mới</h3><button class="icon-btn" type="button" data-close-modal>✕</button></div>
+        <form id="lf-sp-modal-form">
+          <div class="form-grid-2 mb-2">
+            <div class="field"><label>Tên loài <span class="req">*</span></label><input class="input" name="name" required placeholder="VD: Vẹt Cockatiel / Họa Mi..." /></div>
+            <div class="field"><label>Emoji icon</label><input class="input" name="emoji" value="🐦" /></div>
+          </div>
+          <div class="field mb-3">
+            <label>Hiển thị ở</label>
+            <select class="select" name="group_type">
+              <option value="PRIMARY">Hàng icon nổi bật</option>
+              <option value="MORE">Hàng tag phụ</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Thêm &amp; chọn ngay</button>
+        </form>
+      `);
+      document.getElementById('lf-sp-modal-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const fd = Object.fromEntries(new FormData(ev.target).entries());
+        const res = await S.saveSpecies({ name: fd.name, emoji: fd.emoji || '🐦', group_type: fd.group_type, is_active: true, sort_order: 150 });
+        if (!res.ok) return showToast(res.message || 'Không thêm được loài mới.', 'error');
+        const list = S.getState().species.filter((s) => s.is_active !== false);
+        const sel = document.getElementById('lf-species');
+        sel.innerHTML = `<option value="">— Chọn loài chim —</option>` + list.map((s) => `<option value="${esc(s.id)}">${esc(s.emoji || '🐦')} ${esc(s.name)}</option>`).join('');
+        const created = list.find((s) => s.name.toLowerCase() === fd.name.trim().toLowerCase());
+        if (created) sel.value = created.id;
+        closeModal?.();
+        showToast(`Đã thêm loài "${fd.name}" và tự chọn sẵn!`, 'success');
+      });
+    });
+
+    document.getElementById('lf-quick-add-ac')?.addEventListener('click', () => {
+      if (typeof openModal !== 'function') return;
+      openModal(`
+        <div class="modal-head"><h3>+ Thêm danh mục phụ kiện</h3><button class="icon-btn" type="button" data-close-modal>✕</button></div>
+        <form id="lf-ac-modal-form">
+          <div class="form-grid-2 mb-3">
+            <div class="field"><label>Tên danh mục <span class="req">*</span></label><input class="input" name="name" required placeholder="VD: Bẫy lồng / Máy ấp trứng..." /></div>
+            <div class="field"><label>Icon emoji</label><input class="input" name="icon" value="🧺" /></div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Thêm &amp; chọn ngay</button>
+        </form>
+      `);
+      document.getElementById('lf-ac-modal-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const fd = Object.fromEntries(new FormData(ev.target).entries());
+        const res = await S.saveAccessoryCategory({ name: fd.name, icon: fd.icon || '🧺', is_active: true, sort_order: 150 });
+        if (!res.ok) return showToast(res.message || 'Không thêm được danh mục.', 'error');
+        const list = S.getState().accessoryCategories.filter((c) => c.is_active !== false);
+        const sel = document.getElementById('lf-acccat');
+        sel.innerHTML = `<option value="">— Chọn danh mục —</option>` + list.map((c) => `<option value="${esc(c.id)}">${esc(c.icon || '🧺')} ${esc(c.name)}</option>`).join('');
+        const created = list.find((c) => c.name.toLowerCase() === fd.name.trim().toLowerCase());
+        if (created) sel.value = created.id;
+        closeModal?.();
+        showToast(`Đã thêm danh mục "${fd.name}" và tự chọn sẵn!`, 'success');
+      });
+    });
 
     dropzone.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', (e) => { handleFiles(e.target.files); fileInput.value = ''; });
@@ -360,7 +452,7 @@
       const inp = document.getElementById('lf-img-url');
       const u = inp.value.trim();
       if (!u || !/^https?:\/\//i.test(u)) return showToast('Vui lòng nhập URL ảnh hợp lệ (https://...).', 'error');
-      if (mediaItems.length >= 6) return showToast('Tối đa 6 ảnh cho mỗi tin đăng.', 'error');
+      if (mediaItems.length >= 10) return showToast('Tối đa 10 ảnh cho mỗi tin đăng.', 'error');
       mediaItems.push({ url: u, preview: u });
       inp.value = '';
       renderPreviews();

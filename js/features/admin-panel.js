@@ -368,10 +368,15 @@
           <form class="card-panel" id="adm-contact-form">
             <h3 class="mb-2">Link Facebook, Zalo &amp; Liên hệ thật</h3>
             <div class="form-grid-2 mb-2">
-              <div class="field"><label>Hotline</label><input class="input" name="hotline" value="${esc(c.hotline || '')}" placeholder="09xx..." /></div>
+              <div class="field"><label>Tên người phụ trách</label><input class="input" name="contact_name" value="${esc(c.contact_name || 'Ms Phượng')}" placeholder="Ms Phượng" /></div>
               <div class="field"><label>Giờ hỗ trợ</label><input class="input" name="working_hours" value="${esc(c.working_hours || '')}" /></div>
             </div>
-            <div class="field mb-2"><label>Link Zalo cá nhân / OA</label><input class="input" name="zalo_url" value="${esc(c.zalo_url || '')}" placeholder="https://zalo.me/..." /></div>
+            <div class="form-grid-2 mb-2">
+              <div class="field"><label>Hotline / SĐT 1</label><input class="input tabular" name="hotline" value="${esc(c.hotline || '')}" placeholder="0985290542" /></div>
+              <div class="field"><label>Hotline / SĐT 2</label><input class="input tabular" name="hotline_2" value="${esc(c.hotline_2 || '')}" placeholder="0838390083" /></div>
+            </div>
+            <div class="field mb-2"><label>Link Zalo 1</label><input class="input" name="zalo_url" value="${esc(c.zalo_url || '')}" placeholder="https://zalo.me/0985290542" /></div>
+            <div class="field mb-2"><label>Link Zalo 2</label><input class="input" name="zalo_url_2" value="${esc(c.zalo_url_2 || '')}" placeholder="https://zalo.me/0838390083" /></div>
             <div class="field mb-2"><label>Link Nhóm Zalo</label><input class="input" name="zalo_group_url" value="${esc(c.zalo_group_url || '')}" /></div>
             <div class="field mb-2"><label>Link Fanpage Facebook</label><input class="input" name="fanpage_url" value="${esc(c.fanpage_url || '')}" /></div>
             <div class="field mb-2"><label>Link Messenger</label><input class="input" name="messenger_url" value="${esc(c.messenger_url || '')}" /></div>

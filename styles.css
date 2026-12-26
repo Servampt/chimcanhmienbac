@@ -211,6 +211,50 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
 
+.btn-outline-light { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.48); color: #fff; }
+.btn-outline-light:hover { background: rgba(255, 255, 255, 0.24); }
+
+/* ---------- Hotline Banner (Ms Phượng) ---------- */
+.hotline-banner {
+  background: linear-gradient(135deg, #1b5237 0%, #143f2a 100%);
+  color: #fff;
+  border-radius: var(--radius-lg);
+  padding: 18px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow);
+  border: 1px solid rgba(234, 179, 8, 0.35);
+}
+.hotline-pill {
+  display: inline-block;
+  background: rgba(234, 179, 8, 0.2);
+  color: #fde047;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  margin-bottom: 6px;
+}
+.hotline-banner h2 { margin: 0; font-size: 1.08rem; font-weight: 600; color: #f1f5f3; }
+.hotline-banner h2 strong { color: #fde047; font-weight: 800; }
+.hotline-numbers {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: 1.55rem; font-weight: 800; letter-spacing: 0.02em; margin: 4px 0;
+}
+.hotline-numbers a { color: #fff; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(253, 224, 71, 0.65); }
+.hotline-numbers .sep { color: rgba(255, 255, 255, 0.5); font-weight: 400; }
+.hotline-banner small { color: rgba(255, 255, 255, 0.8); font-size: 0.8rem; }
+.hotline-banner-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.detail-zalo-box {
+  background: #fffbeb; border: 1.5px solid #fde68a; border-radius: var(--radius);
+  padding: 10px 14px; text-align: center; font-size: 0.88rem;
+}
+
 /* ---------- Market Header Box (Chợ Tốt inspired) ---------- */
 .market-box {
   background: var(--surface);
