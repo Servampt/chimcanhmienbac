@@ -11,7 +11,7 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  function compressToBlob(file, maxSize = 1200, quality = 0.78) {
+  function compressToBlob(file, maxSize = 1200, quality = 0.78, watermark = false, S = null) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('Không đọc được file ảnh.'));
@@ -24,6 +24,7 @@
           canvas.width = Math.round(img.width * scale);
           canvas.height = Math.round(img.height * scale);
           canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (watermark && S?.drawPhotoWatermark) S.drawPhotoWatermark(canvas);
           canvas.toBlob((blob) => {
             if (!blob) return reject(new Error('Không nén được ảnh.'));
             resolve({ blob, preview: canvas.toDataURL('image/jpeg', 0.65) });
@@ -248,6 +249,10 @@
                 <div class="inline-icon-btn" style="justify-content:center;">${window.CCMB_ICONS?.icon('upload', 18) || ''} Bấm chọn ảnh hoặc kéo thả ảnh vào đây</div>
                 <small class="text-muted">Tối đa 10 ảnh • JPG/PNG/WebP • tự động nén dưới 1200px</small>
               </div>
+              <label class="checkbox-row mt-1" style="font-size:0.84rem;">
+                <input type="checkbox" id="lf-watermark" ${(isAdmin && (!editListing || editListing.seller_type === 'SHOP')) ? 'checked' : ''} />
+                Đóng dấu ảnh (watermark: <strong>${esc(st.settings.brand?.name || 'chimcanhmienbac')} • ${esc(st.settings.contact?.hotline || '0985290542')}</strong>)
+              </label>
               <div class="upload-previews" id="lf-previews"></div>
               <div class="field mt-1">
                 <input class="input" id="lf-img-url" placeholder="Hoặc dán URL ảnh rồi nhấn Thêm..." />
@@ -355,9 +360,10 @@
       const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
       const remain = Math.max(0, 10 - mediaItems.length);
       if (!remain) return showToast('Tối đa 10 ảnh cho mỗi tin đăng.', 'error');
+      const useWm = Boolean(document.getElementById('lf-watermark')?.checked);
       for (const f of files.slice(0, remain)) {
         try {
-          const item = await compressToBlob(f);
+          const item = await compressToBlob(f, 1200, 0.78, useWm, S);
           mediaItems.push(item);
         } catch (err) {
           showToast(err.message || 'Không xử lý được ảnh.', 'error');

@@ -136,23 +136,25 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th><input type="checkbox" id="adm-sel-all" /></th><th>Tin đăng</th><th>Loại</th><th>Giá</th><th>Khu vực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th><input type="checkbox" id="adm-sel-all" /></th><th>Tin đăng</th><th>Loại</th><th>Giá</th><th>Lượt bấm LH</th><th>Khu vực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
               ${filtered.length ? filtered.map((l) => `
                 <tr>
                   <td><input type="checkbox" data-sel="${esc(l.id)}" ${selectedIds.has(l.id) ? 'checked' : ''} /></td>
                   <td style="max-width:260px;">
                     <strong>${esc(l.title)}</strong>
-                    <div class="text-muted" style="font-size:0.78rem;">${esc(l.code || '')} • ${l.seller_type === 'SHOP' ? 'Shop chính chủ' : esc(l.profiles?.full_name || 'Cá nhân')}${l.is_pinned ? ' • 📌 Ghim' : ''}</div>
+                    <div class="text-muted" style="font-size:0.78rem;">${esc(l.code || '')} • ${l.seller_type === 'SHOP' ? 'Shop chính chủ' : esc(l.profiles?.full_name || 'Cá nhân')}${l.is_pinned ? ' • 📌 Ghim' : ''}${l.comments_locked ? ' • 🔒 Khóa BL' : ''}</div>
                   </td>
                   <td>${l.item_type === 'BIRD' ? 'Chim' : 'Phụ kiện'}</td>
                   <td class="tabular"><strong>${esc(S.formatVND(l.price, l.price_negotiable))}</strong></td>
+                  <td class="tabular" style="text-align:center;">${typeof l.contact_clicks === 'number' ? l.contact_clicks : '—'}</td>
                   <td>${esc(l.district || l.province)}</td>
                   <td><span class="badge ${l.status === 'APPROVED' ? 'badge-ok' : (l.status === 'PENDING' || l.status === 'RESERVED') ? 'badge-warn' : 'badge-muted'}">${esc(window.CCMB_LABELS.status[l.status] || l.status)}</span></td>
                   <td>
                     <div class="flex-gap" style="gap:4px;">
                       ${l.status === 'PENDING' ? `<button class="btn btn-sm btn-primary" data-ok="${esc(l.id)}">Duyệt</button>` : ''}
                       <button class="btn btn-sm btn-outline" data-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
+                      <button class="btn btn-sm btn-outline" data-cmlock="${esc(l.id)}" data-locked="${l.comments_locked ? '1' : '0'}">${l.comments_locked ? 'Mở BL' : 'Khóa BL'}</button>
                       <button class="btn btn-sm btn-outline" data-sold="${esc(l.id)}" data-st="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
                       <a class="btn btn-sm btn-outline" href="#/sua-tin/${esc(l.id)}">Sửa</a>
                       <button class="btn btn-sm btn-outline" data-clone="${esc(l.id)}">Nhân bản</button>
@@ -160,7 +162,7 @@
                     </div>
                   </td>
                 </tr>
-              `).join('') : `<tr><td colspan="7" class="text-muted" style="text-align:center;">Không có tin đăng phù hợp.</td></tr>`}
+              `).join('') : `<tr><td colspan="8" class="text-muted" style="text-align:center;">Không có tin đăng phù hợp.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -198,6 +200,13 @@
       }));
       body.querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', async () => {
         await S.patchListing(b.getAttribute('data-pin'), { is_pinned: b.getAttribute('data-pinned') !== '1' });
+        rerender();
+      }));
+      body.querySelectorAll('[data-cmlock]').forEach((b) => b.addEventListener('click', async () => {
+        const nextLocked = b.getAttribute('data-locked') !== '1';
+        const res = await S.patchListing(b.getAttribute('data-cmlock'), { comments_locked: nextLocked });
+        if (!res.ok) return showToast('Cần chạy supabase/migration_final_polish.sql trước khi khóa bình luận.', 'error');
+        showToast(nextLocked ? 'Đã khóa bình luận cho tin này.' : 'Đã mở lại bình luận.', 'success');
         rerender();
       }));
       body.querySelectorAll('[data-sold]').forEach((b) => b.addEventListener('click', async () => {
@@ -440,7 +449,7 @@
         showToast(res.ok ? 'Đã lưu chính sách giao dịch!' : res.message, res.ok ? 'success' : 'error');
       });
     } else if (activeTab === 'feedbacks') {
-      const compressFb = (file) => new Promise((resolve, reject) => {
+      const compressFb = (file, watermark = true) => new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
         reader.onload = () => {
@@ -452,6 +461,7 @@
             canvas.width = Math.round(img.width * scale);
             canvas.height = Math.round(img.height * scale);
             canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            if (watermark && S.drawPhotoWatermark) S.drawPhotoWatermark(canvas);
             canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Không nén được ảnh.')), 'image/jpeg', 0.78);
           };
           img.src = reader.result;
@@ -494,6 +504,7 @@
             <div class="field mb-2">
               <label>Chọn ảnh từ máy (tự nén JPEG vào Storage listings/feedbacks/)</label>
               <input type="file" class="input" id="fb-file" accept="image/*" style="padding:7px 10px;" />
+              <label class="checkbox-row mt-1" style="font-size:0.84rem;"><input type="checkbox" id="fb-watermark" checked /> Đóng dấu ảnh (watermark)</label>
             </div>
             <div class="field mb-2">
               <label>Hoặc dán URL ảnh trực tiếp</label>
@@ -520,7 +531,8 @@
             let imgUrl = document.getElementById('fb-url').value.trim();
             const file = document.getElementById('fb-file').files?.[0];
             if (file) {
-              const blob = await compressFb(file);
+              const useWm = Boolean(document.getElementById('fb-watermark')?.checked);
+              const blob = await compressFb(file, useWm);
               const up = await S.uploadFeedbackImage(blob, 'jpg');
               if (!up.ok) throw new Error(up.message || 'Không tải được ảnh feedback.');
               imgUrl = up.url;

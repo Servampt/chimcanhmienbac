@@ -1149,9 +1149,12 @@
               <div class="card-panel mt-3">
                 <div class="flex-between mb-2">
                   <h3 style="margin:0;">Hỏi đáp / Bình luận</h3>
-                  <span class="text-muted" style="font-size:0.78rem;">Hỗ trợ bình luận ẩn danh</span>
+                  <span class="text-muted" style="font-size:0.78rem;">${l.comments_locked ? 'Đang khóa bình luận' : 'Hỗ trợ bình luận ẩn danh'}</span>
                 </div>
-                ${(st.user?.id || allowGuestComment) ? `
+                ${(l.comments_locked && st.user?.role !== 'ADMIN') ? `
+                  <div class="empty-inline mb-2">Bình luận cho tin đăng này hiện đã được khóa. Vui lòng nhắn Zalo hoặc gọi trực tiếp <strong>${esc(phone)}</strong> để hỏi thêm.</div>
+                ` : (st.user?.id || allowGuestComment) ? `
+                  ${l.comments_locked ? `<div class="empty-inline mb-2">Đang khóa bình luận với khách (bạn vẫn gửi được với quyền Admin).</div>` : ''}
                   <form id="dt-comment-form" class="comment-form mb-3">
                     <input type="text" name="website" id="dt-cm-hp" class="hp-field" tabindex="-1" autocomplete="off" aria-hidden="true" />
                     <textarea class="textarea comment-textarea" id="dt-comment-input" minlength="3" maxlength="500" rows="2" placeholder="Hỏi tình trạng chim, giọng hót, xem trực tiếp... (3–500 ký tự)" required></textarea>
@@ -1215,7 +1218,7 @@
                   <div class="tabular" style="font-size:1.3rem;font-weight:800;color:var(--primary);margin-top:2px;letter-spacing:0.02em;">${esc(phone)}</div>
                 </div>
                 ${zaloHref ? `<a href="${esc(zaloHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo btn-lg" id="dt-zalo-btn">${ic('zalo', 19)} Chat Zalo ${esc(phone)} (${esc(contactName)})</a>` : ''}
-                ${phone ? `<a href="tel:${esc(phone.replace(/\s+/g, ''))}" class="btn btn-primary btn-lg">${ic('phone', 17)} Gọi ngay: ${esc(phone)}</a>` : ''}
+                ${phone ? `<a href="tel:${esc(phone.replace(/\s+/g, ''))}" class="btn btn-primary btn-lg" id="dt-call-btn">${ic('phone', 17)} Gọi ngay: ${esc(phone)}</a>` : ''}
                 ${msgHref ? `<a href="${esc(msgHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline">${ic('message', 16)} Nhắn Messenger</a>` : ''}
                 <div class="flex-gap">
                   <button type="button" class="btn btn-outline" style="flex:1;" id="dt-share-btn">${ic('copy', 15)} Copy mã tin &amp; chia sẻ</button>
@@ -1264,11 +1267,15 @@
     // Sticky Mobile Buy Bar
     if (mobileBuyBar) {
       mobileBuyBar.innerHTML = `
-        ${phone ? `<a class="btn btn-outline mb-call" href="tel:${esc(phone.replace(/\s+/g, ''))}" aria-label="Gọi điện">${ic('phone', 17)} Gọi</a>` : ''}
+        ${phone ? `<a class="btn btn-outline mb-call" id="mb-call-btn" href="tel:${esc(phone.replace(/\s+/g, ''))}" aria-label="Gọi điện">${ic('phone', 17)} Gọi</a>` : ''}
         ${zaloHref ? `<a class="btn btn-zalo mb-zalo" id="mb-zalo-btn" href="${esc(zaloHref)}" target="_blank" rel="noopener noreferrer">${ic('zalo', 18)} Nhắn Zalo ${esc(contactName)}</a>` : ''}
         <button type="button" class="fav-btn mb-fav ${isFav ? 'active' : ''}" id="mb-fav-btn" aria-label="Lưu yêu thích">${ic(isFav ? 'heartFilled' : 'heart', 20)}</button>
       `;
-      document.getElementById('mb-zalo-btn')?.addEventListener('click', () => copyText(sharePayload, `Đã copy sẵn tin gửi ${contactName}!`));
+      document.getElementById('mb-call-btn')?.addEventListener('click', () => S.trackContactClick?.(l.id, 'call'));
+      document.getElementById('mb-zalo-btn')?.addEventListener('click', () => {
+        S.trackContactClick?.(l.id, 'zalo');
+        copyText(sharePayload, `Đã copy sẵn tin gửi ${contactName}!`);
+      });
       document.getElementById('mb-fav-btn')?.addEventListener('click', async (e) => {
         const res = await S.toggleFavorite(l.id);
         if (!res.ok) { showToast(res.message, 'error'); if (res.needLogin) openAuthModal('login'); return; }
@@ -1284,7 +1291,11 @@
     document.getElementById('dt-export-card-btn')?.addEventListener('click', () => {
       window.CCMBShareCard?.openShareCardModal?.({ listing: l, S, openModal, showToast });
     });
-    document.getElementById('dt-zalo-btn')?.addEventListener('click', () => copyText(sharePayload, `Đã copy sẵn mã tin — dán vào Zalo ${contactName} nhé!`));
+    document.getElementById('dt-call-btn')?.addEventListener('click', () => S.trackContactClick?.(l.id, 'call'));
+    document.getElementById('dt-zalo-btn')?.addEventListener('click', () => {
+      S.trackContactClick?.(l.id, 'zalo');
+      copyText(sharePayload, `Đã copy sẵn mã tin — dán vào Zalo ${contactName} nhé!`);
+    });
     const setGalleryIdx = (nextIdx) => {
       if (!imgs.length) return;
       curImgIdx = (nextIdx + imgs.length) % imgs.length;
@@ -1577,7 +1588,7 @@
     if (adminLoadPromise) return adminLoadPromise;
     adminLoadPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'js/features/admin-panel.js?v=20261228-ccmb12';
+      s.src = 'js/features/admin-panel.js?v=20261228-ccmb13';
       s.onload = () => resolve(window.CCMBAdmin);
       s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
       document.head.appendChild(s);

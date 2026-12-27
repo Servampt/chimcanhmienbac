@@ -10,7 +10,53 @@
   const listeners = new Set();
 
   const LISTING_SELECT = 'id,code,user_id,item_type,species_id,accessory_category_id,title,description,price,price_negotiable,age_group,gender,bird_traits,stock_qty,province,district,ward,contact_phone,contact_zalo,seller_type,status,is_pinned,images,video_url,view_count,favorite_count,admin_note,created_at,updated_at,profiles:user_id(id,full_name,avatar_url,phone,zalo,is_verified_seller,sold_count,rating_avg,rating_count),species(id,name,slug,emoji),accessory_categories(id,name,slug,icon)';
+  const LISTING_SELECT_EXT = LISTING_SELECT + ',comments_locked,contact_clicks';
   const PROFILE_SELECT = 'id,email,full_name,phone,zalo,avatar_url,province,district,role,is_verified_seller,is_banned,sold_count,rating_avg,rating_count,created_at';
+  let extrasColsReady = null; // null = chưa kiểm tra, true = đã chạy migration_final_polish.sql
+
+  function isMissingColumnError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return code === '42703' || msg.includes('comments_locked') || msg.includes('contact_clicks');
+  }
+
+  function listingSelectCols() {
+    return extrasColsReady === false ? LISTING_SELECT : LISTING_SELECT_EXT;
+  }
+
+  async function selectListingsWithFallback(builderFn) {
+    let res = await builderFn(listingSelectCols());
+    if (res.error && extrasColsReady !== false && isMissingColumnError(res.error)) {
+      extrasColsReady = false;
+      res = await builderFn(LISTING_SELECT);
+    } else if (!res.error && extrasColsReady === null) {
+      extrasColsReady = true;
+    }
+    return res;
+  }
+
+  function drawPhotoWatermark(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const brand = String(state.settings?.brand?.name || 'chimcanhmienbac').trim();
+    const phone = String(state.settings?.contact?.hotline || '0985290542').trim();
+    const text = phone ? `${brand} • ${phone}` : brand;
+    const fontSize = Math.max(13, Math.min(34, Math.round(canvas.width * 0.028)));
+    const padX = Math.max(12, Math.round(canvas.width * 0.022));
+    const padY = Math.max(10, Math.round(canvas.height * 0.022));
+    ctx.save();
+    ctx.font = `700 ${fontSize}px "Be Vietnam Pro", system-ui, -apple-system, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = Math.max(4, Math.round(fontSize * 0.35));
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 1;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.fillText(text, canvas.width - padX, canvas.height - padY);
+    ctx.restore();
+  }
 
   const state = {
     live: Boolean(sb),
@@ -97,7 +143,7 @@
         sb.from('species').select('id,name,slug,image_url,emoji,group_type,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('accessory_categories').select('id,name,slug,icon,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('locations').select('id,province,district,is_featured,sort_order').order('sort_order', { ascending: true }),
-        sb.from('listings').select(LISTING_SELECT).in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200),
+        selectListingsWithFallback((cols) => sb.from('listings').select(cols).in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200)),
         sb.from('customer_feedbacks').select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at').eq('is_visible', true).order('sort_order', { ascending: true }).order('created_at', { ascending: false }).limit(24)
       ]);
 
@@ -159,7 +205,7 @@
     const uid = state.session.user.id;
     const [profRes, myRes, favRes, ssRes, notiRes] = await Promise.all([
       sb.from('profiles').select(PROFILE_SELECT).eq('id', uid).maybeSingle(),
-      sb.from('listings').select(LISTING_SELECT).eq('user_id', uid).order('created_at', { ascending: false }),
+      selectListingsWithFallback((cols) => sb.from('listings').select(cols).eq('user_id', uid).order('created_at', { ascending: false })),
       sb.from('favorites').select('listing_id').eq('user_id', uid),
       sb.from('saved_searches').select('id,keyword,filters,notify_enabled,created_at').eq('user_id', uid).order('created_at', { ascending: false }),
       sb.from('notifications').select('id,title,body,link,type,is_read,created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(40)
@@ -193,7 +239,7 @@
   async function refreshAdminData() {
     if (!sb || state.user?.role !== 'ADMIN') return;
     const [allRes, ctRes, rpRes] = await Promise.all([
-      sb.from('listings').select(LISTING_SELECT).order('created_at', { ascending: false }).limit(300),
+      selectListingsWithFallback((cols) => sb.from('listings').select(cols).order('created_at', { ascending: false }).limit(300)),
       sb.from('contact_messages').select('id,name,phone_or_zalo,email,subject,message,status,admin_note,created_at').order('created_at', { ascending: false }).limit(100),
       sb.from('reports').select('id,listing_id,reason,details,status,admin_note,created_at,listings(id,code,title)').order('created_at', { ascending: false }).limit(100)
     ]);
@@ -887,8 +933,12 @@
     setCloneDraft,
     consumeCloneDraft,
     signIn, signUp, signOut, updateProfile,
-    uploadListingImage, uploadListingVideo, uploadFeedbackImage,
+    uploadListingImage, uploadListingVideo, uploadFeedbackImage, drawPhotoWatermark,
     saveListing, patchListing, deleteListing, incrementView,
+    trackContactClick: (listingId, channel) => {
+      if (!sb || !listingId || (channel !== 'zalo' && channel !== 'call')) return;
+      sb.rpc('track_listing_contact', { p_listing_id: listingId, p_channel: channel }).then(() => {}, () => {});
+    },
     fetchAdminFeedbacks, saveFeedback, deleteFeedback,
     toggleFavorite,
     saveSearch, toggleSavedSearch, deleteSavedSearch,
