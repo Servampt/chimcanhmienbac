@@ -1424,6 +1424,20 @@
     }
   }
 
+  let adminLoadPromise = null;
+  function loadAdminPanel() {
+    if (window.CCMBAdmin) return Promise.resolve(window.CCMBAdmin);
+    if (adminLoadPromise) return adminLoadPromise;
+    adminLoadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'js/features/admin-panel.js?v=20261228-ccmb11';
+      s.onload = () => resolve(window.CCMBAdmin);
+      s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
+      document.head.appendChild(s);
+    });
+    return adminLoadPromise;
+  }
+
   // ---------- Router ----------
   function render() {
     const { path, params } = getRoute();
@@ -1447,7 +1461,24 @@
     if (path === '/thong-bao') return window.CCMBSocial.renderNotificationsView({ appEl, S, openAuthModal });
     if (path === '/lien-he') return window.CCMBSocial.renderContactPage({ appEl, S, showToast });
     if (path === '/ho-so') return renderProfile();
-    if (path === '/admin') return window.CCMBAdmin.render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+    if (path === '/admin') {
+      if (window.CCMBAdmin) {
+        return window.CCMBAdmin.render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+      }
+      appEl.innerHTML = `<section class="section"><div class="container"><div class="card-panel" style="text-align:center;padding:32px;"><p class="text-muted" style="margin:0;">Đang tải bảng quản trị...</p></div></div></section>`;
+      loadAdminPanel()
+        .then((adm) => {
+          if (getRoute().path === '/admin' && adm) {
+            adm.render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+          }
+        })
+        .catch((err) => {
+          if (getRoute().path === '/admin') {
+            appEl.innerHTML = `<section class="section"><div class="container"><div class="error-banner">${esc(err.message)}</div></div></section>`;
+          }
+        });
+      return;
+    }
     return renderHome();
   }
 
