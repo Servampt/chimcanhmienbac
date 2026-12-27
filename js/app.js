@@ -32,6 +32,7 @@
     age_group: '',
     gender: '',
     seller_type: '',
+    onlyAvailable: false,
     hasVideo: false,
     sort: 'newest',
     viewMode: localStorage.getItem('ccmb_view_mode') || 'list',
@@ -40,6 +41,12 @@
   let profileTab = 'my_listings';
   let isComposing = false;
   let searchTimer = null;
+  let commentCooldownTimer = null;
+  let commentCooldownUntil = Number(localStorage.getItem('ccmb_cm_cd_until') || 0);
+  // Lightbox / gallery state
+  let lbImages = [];
+  let lbIndex = 0;
+  let lbTouchX = 0;
 
   function esc(str) {
     return String(str ?? '')
@@ -94,10 +101,29 @@
     });
   }
 
-  function openLightbox(src) {
-    lightboxImg.src = src;
+  function updateLightboxView() {
+    if (!lbImages.length) return;
+    lightboxImg.src = lbImages[lbIndex];
+    const ctr = document.getElementById('lb-counter');
+    if (ctr) ctr.textContent = `${lbIndex + 1} / ${lbImages.length}`;
+    const prev = document.getElementById('lb-prev');
+    const next = document.getElementById('lb-next');
+    const showNav = lbImages.length > 1;
+    if (prev) prev.style.display = showNav ? 'grid' : 'none';
+    if (next) next.style.display = showNav ? 'grid' : 'none';
+  }
+  function openLightbox(imagesOrSrc, startIdx = 0) {
+    lbImages = Array.isArray(imagesOrSrc) ? imagesOrSrc.filter(Boolean) : [imagesOrSrc].filter(Boolean);
+    if (!lbImages.length) return;
+    lbIndex = Math.max(0, Math.min(startIdx, lbImages.length - 1));
+    updateLightboxView();
     lightboxBackdrop.classList.add('open');
     document.body.classList.add('no-scroll');
+  }
+  function stepLightbox(delta) {
+    if (lbImages.length < 2) return;
+    lbIndex = (lbIndex + delta + lbImages.length) % lbImages.length;
+    updateLightboxView();
   }
   function closeLightbox() {
     lightboxBackdrop.classList.remove('open');
@@ -105,9 +131,21 @@
   }
 
   modalBackdrop.addEventListener('click', (e) => { if (e.target === modalBackdrop) closeModal(); });
-  lightboxBackdrop.addEventListener('click', closeLightbox);
+  lightboxBackdrop.addEventListener('click', (e) => { if (e.target === lightboxBackdrop) closeLightbox(); });
+  document.getElementById('lb-close')?.addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+  document.getElementById('lb-prev')?.addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(-1); });
+  document.getElementById('lb-next')?.addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(1); });
+  lightboxBackdrop.addEventListener('touchstart', (e) => { lbTouchX = e.touches[0]?.clientX || 0; }, { passive: true });
+  lightboxBackdrop.addEventListener('touchend', (e) => {
+    const dx = (e.changedTouches[0]?.clientX || 0) - lbTouchX;
+    if (Math.abs(dx) > 45) stepLightbox(dx < 0 ? 1 : -1);
+  }, { passive: true });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeModal(); closeLightbox(); }
+    if (lightboxBackdrop.classList.contains('open')) {
+      if (e.key === 'ArrowLeft') stepLightbox(-1);
+      if (e.key === 'ArrowRight') stepLightbox(1);
+    }
   });
 
   async function copyText(text, label = 'Đã sao chép') {
@@ -485,11 +523,14 @@
       if (feed.age_group && l.age_group !== feed.age_group) return false;
       if (feed.gender && l.gender !== feed.gender) return false;
       if (feed.seller_type && l.seller_type !== feed.seller_type) return false;
+      if (feed.onlyAvailable && l.status === 'SOLD') return false;
       if (feed.hasVideo && !l.video_url) return false;
       if (feed.priceRange) {
         const p = Number(l.price || 0);
         if (feed.priceRange === 'under500' && (!p || p >= 500000)) return false;
         if (feed.priceRange === '500to2m' && (p < 500000 || p > 2000000)) return false;
+        if (feed.priceRange === '2mto5m' && (p < 2000000 || p > 5000000)) return false;
+        if (feed.priceRange === 'over5m' && p <= 5000000) return false;
         if (feed.priceRange === 'over2m' && p <= 2000000) return false;
       }
       if (feed.q) {
@@ -647,7 +688,7 @@
   function resetFeedFilters() {
     feed.q = ''; feed.item_type = ''; feed.species_id = ''; feed.accessory_category_id = '';
     feed.district = ''; feed.priceRange = ''; feed.age_group = ''; feed.gender = '';
-    feed.seller_type = ''; feed.hasVideo = false; feed.sort = 'newest';
+    feed.seller_type = ''; feed.onlyAvailable = false; feed.hasVideo = false; feed.sort = 'newest';
     document.getElementById('header-search-input').value = '';
     renderHome();
   }
@@ -687,14 +728,19 @@
             <div class="rail-wrap" id="filter-chips-rail">
               <button type="button" class="rail-arrow prev" aria-label="Cuộn trái">${ic('chevronLeft', 15)}</button>
               <div class="filter-chips-row" data-rail-scroll>
+                <button type="button" class="fchip ${(!feed.item_type && !feed.onlyAvailable && !feed.hasVideo && feed.seller_type !== 'SHOP') ? 'active' : ''}" id="fc-all-btn">Tất cả</button>
+                <button type="button" class="fchip ${feed.onlyAvailable ? 'active' : ''}" id="fc-avail-btn">${ic('checkCircle', 14)} Còn hàng</button>
+                <button type="button" class="fchip ${feed.hasVideo ? 'active' : ''}" id="fc-video-chip">${ic('video', 14)} Có video</button>
+                <button type="button" class="fchip ${feed.seller_type === 'SHOP' ? 'active' : ''}" id="fc-shop-chip">${ic('shieldCheck', 14)} Shop chính chủ</button>
                 <button type="button" class="fchip ${feed.item_type === 'BIRD' ? 'active' : ''}" data-ftype="BIRD">${ic('bird', 15)} Chim</button>
                 <button type="button" class="fchip ${feed.item_type === 'ACCESSORY' ? 'active' : ''}" data-ftype="ACCESSORY">${ic('cage', 15)} Phụ kiện</button>
                 <div class="fchip ${feed.priceRange ? 'active' : ''}">
                   <select id="fc-price" aria-label="Khoảng giá">
-                    <option value="">Giá</option>
+                    <option value="">Khoảng giá</option>
                     <option value="under500" ${feed.priceRange === 'under500' ? 'selected' : ''}>Dưới 500k</option>
-                    <option value="500to2m" ${feed.priceRange === '500to2m' ? 'selected' : ''}>500k – 2 triệu</option>
-                    <option value="over2m" ${feed.priceRange === 'over2m' ? 'selected' : ''}>Trên 2 triệu</option>
+                    <option value="500to2m" ${feed.priceRange === '500to2m' ? 'selected' : ''}>500k – 2tr</option>
+                    <option value="2mto5m" ${feed.priceRange === '2mto5m' ? 'selected' : ''}>2tr – 5tr</option>
+                    <option value="over5m" ${feed.priceRange === 'over5m' ? 'selected' : ''}>Trên 5tr</option>
                   </select>
                 </div>
                 <div class="fchip ${feed.species_id ? 'active' : ''}">
@@ -822,6 +868,13 @@
     document.getElementById('hero-inline-edit-btn')?.addEventListener('click', openBrandEdit);
 
     document.getElementById('fc-clear-btn').addEventListener('click', resetFeedFilters);
+    document.getElementById('fc-all-btn')?.addEventListener('click', () => {
+      feed.item_type = ''; feed.onlyAvailable = false; feed.hasVideo = false; feed.seller_type = '';
+      renderHome();
+    });
+    document.getElementById('fc-avail-btn')?.addEventListener('click', () => { feed.onlyAvailable = !feed.onlyAvailable; renderHome(); });
+    document.getElementById('fc-video-chip')?.addEventListener('click', () => { feed.hasVideo = !feed.hasVideo; renderHome(); });
+    document.getElementById('fc-shop-chip')?.addEventListener('click', () => { feed.seller_type = feed.seller_type === 'SHOP' ? '' : 'SHOP'; renderHome(); });
     document.getElementById('save-search-btn').addEventListener('click', async () => {
       const res = await S.saveSearch(feed.q, { species_id: feed.species_id, province: st.selectedProvince === 'Tất cả' ? '' : st.selectedProvince });
       if (!res.ok) { showToast(res.message, 'error'); if (res.needLogin) openAuthModal('login'); return; }
@@ -915,17 +968,18 @@
     S.pushRecent(l.id);
 
     const imgs = Array.isArray(l.images) && l.images.length ? l.images : [];
+    let curImgIdx = 0;
     const seller = l.profiles || {};
     const sellerName = l.seller_type === 'SHOP' ? (st.settings.brand.display_name || 'Shop chính chủ') : (seller.full_name || 'Thành viên');
     const isFav = st.favorites.has(l.id);
     const phone = l.contact_phone || seller.phone || st.settings.contact.hotline || '0985290542';
-    const phone2 = st.settings.contact.hotline_2 || '0838390083';
     const contactName = st.settings.contact.contact_name || 'Ms Phượng';
     const zaloRaw = l.contact_zalo || seller.zalo || st.settings.contact.zalo_url || phone;
     const zaloHref = window.CCMBSocial ? window.CCMBSocial.safeUrl(zaloRaw) : '';
-    const zaloHref2 = window.CCMBSocial && phone2 ? window.CCMBSocial.safeUrl(st.settings.contact.zalo_url_2 || phone2) : '';
     const msgHref = l.seller_type === 'SHOP' && window.CCMBSocial ? window.CCMBSocial.safeUrl(st.settings.contact.messenger_url) : '';
     const canEdit = st.user?.id && (st.user.id === l.user_id || st.user.role === 'ADMIN');
+    const isAdmin = st.user?.role === 'ADMIN';
+    const allowGuestComment = st.settings.posting?.allow_anonymous_comments !== false;
     const related = st.listings.filter((x) => x.id !== l.id && ((l.species_id && x.species_id === l.species_id) || x.province === l.province)).slice(0, 4);
     const crossAccessories = l.item_type === 'BIRD'
       ? st.listings.filter((x) => x.item_type === 'ACCESSORY' && x.status === 'APPROVED').slice(0, 4)
@@ -945,6 +999,11 @@
             <div>
               <div class="gallery-main" id="dt-main">
                 ${imgs[0] ? `<img id="dt-main-img" src="${esc(imgs[0])}" alt="${esc(l.title)}" />` : `<div class="media-placeholder">${ic(l.item_type === 'ACCESSORY' ? 'cage' : 'bird', 58)}</div>`}
+                ${imgs.length > 1 ? `
+                  <button type="button" class="gal-nav prev" id="gal-prev" aria-label="Ảnh trước">‹</button>
+                  <button type="button" class="gal-nav next" id="gal-next" aria-label="Ảnh sau">›</button>
+                  <span class="gal-counter tabular" id="gal-counter">1 / ${imgs.length}</span>
+                ` : ''}
               </div>
               ${imgs.length > 1 ? `<div class="gallery-thumbs">${imgs.map((u, i) => `<button type="button" class="gthumb ${i === 0 ? 'active' : ''}" data-gthumb="${i}"><img src="${esc(u)}" alt="Ảnh ${i + 1}" /></button>`).join('')}</div>` : ''}
               ${renderVideoMarkup(l.video_url, false)}
@@ -955,11 +1014,26 @@
               </div>
 
               <div class="card-panel mt-3">
-                <h3 style="margin:0 0 10px;">Hỏi đáp / Bình luận</h3>
-                <form id="dt-comment-form" class="flex-gap mb-2" style="flex-wrap:nowrap;">
-                  <input class="input" id="dt-comment-input" placeholder="Hỏi tình trạng chim, giọng hót, xem trực tiếp..." required />
-                  <button type="submit" class="btn btn-primary">${ic('send', 15)} Gửi</button>
-                </form>
+                <div class="flex-between mb-2">
+                  <h3 style="margin:0;">Hỏi đáp / Bình luận</h3>
+                  <span class="text-muted" style="font-size:0.78rem;">Hỗ trợ bình luận ẩn danh</span>
+                </div>
+                ${(st.user?.id || allowGuestComment) ? `
+                  <form id="dt-comment-form" class="comment-form mb-3">
+                    <input type="text" name="website" id="dt-cm-hp" class="hp-field" tabindex="-1" autocomplete="off" aria-hidden="true" />
+                    <textarea class="textarea comment-textarea" id="dt-comment-input" minlength="3" maxlength="500" rows="2" placeholder="Hỏi tình trạng chim, giọng hót, xem trực tiếp... (3–500 ký tự)" required></textarea>
+                    <div class="comment-form-foot">
+                      <div>
+                        ${st.user?.id
+                          ? `<label class="checkbox-row" style="font-size:0.83rem;"><input type="checkbox" id="dt-cm-anon" /> Bình luận ẩn danh (giấu tên &amp; tài khoản)</label>`
+                          : `<span class="anon-note">${ic('shieldCheck', 14)} Bạn đang gửi dưới tên <strong>Khách ẩn danh</strong> (không cần đăng nhập).</span>`}
+                      </div>
+                      <button type="submit" class="btn btn-primary btn-sm" id="dt-cm-submit">${ic('send', 14)} Gửi bình luận</button>
+                    </div>
+                  </form>
+                ` : `
+                  <div class="empty-inline mb-2">Admin tạm tắt bình luận khách ẩn danh. <button type="button" class="link-btn" id="dt-cm-login">Đăng nhập để bình luận</button>.</div>
+                `}
                 <div id="dt-comments-wrap"><p class="text-muted" style="margin:0;font-size:0.86rem;">Đang tải bình luận...</p></div>
               </div>
             </div>
@@ -1005,10 +1079,9 @@
               <div class="mt-3" style="display:flex;flex-direction:column;gap:8px;">
                 <div class="detail-zalo-box">
                   <strong>Muốn mua liên hệ Zalo (${esc(contactName)}):</strong>
-                  <div class="tabular" style="font-size:1.18rem;font-weight:800;color:var(--primary);margin-top:2px;">${esc(phone)}${phone2 ? ` / ${esc(phone2)}` : ''}</div>
+                  <div class="tabular" style="font-size:1.3rem;font-weight:800;color:var(--primary);margin-top:2px;letter-spacing:0.02em;">${esc(phone)}</div>
                 </div>
                 ${zaloHref ? `<a href="${esc(zaloHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo btn-lg" id="dt-zalo-btn">${ic('zalo', 19)} Chat Zalo ${esc(phone)} (${esc(contactName)})</a>` : ''}
-                ${zaloHref2 && phone2 !== phone ? `<a href="${esc(zaloHref2)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg" id="dt-zalo2-btn">${ic('zalo', 18)} Chat Zalo ${esc(phone2)} (${esc(contactName)})</a>` : ''}
                 ${phone ? `<a href="tel:${esc(phone.replace(/\s+/g, ''))}" class="btn btn-primary btn-lg">${ic('phone', 17)} Gọi ngay: ${esc(phone)}</a>` : ''}
                 ${msgHref ? `<a href="${esc(msgHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline">${ic('message', 16)} Nhắn Messenger</a>` : ''}
                 <div class="flex-gap">
@@ -1065,14 +1138,29 @@
       window.CCMBShareCard?.openShareCardModal?.({ listing: l, S, openModal, showToast });
     });
     document.getElementById('dt-zalo-btn')?.addEventListener('click', () => copyText(sharePayload, `Đã copy sẵn mã tin — dán vào Zalo ${contactName} nhé!`));
-    document.getElementById('dt-zalo2-btn')?.addEventListener('click', () => copyText(sharePayload, `Đã copy sẵn mã tin — dán vào Zalo ${contactName} nhé!`));
+    const setGalleryIdx = (nextIdx) => {
+      if (!imgs.length) return;
+      curImgIdx = (nextIdx + imgs.length) % imgs.length;
+      const imgEl = document.getElementById('dt-main-img');
+      if (imgEl) imgEl.src = imgs[curImgIdx];
+      const ctr = document.getElementById('gal-counter');
+      if (ctr) ctr.textContent = `${curImgIdx + 1} / ${imgs.length}`;
+      appEl.querySelectorAll('[data-gthumb]').forEach((t, i) => t.classList.toggle('active', i === curImgIdx));
+    };
     if (imgs[0]) {
-      document.getElementById('dt-main').addEventListener('click', () => openLightbox(document.getElementById('dt-main-img').src));
+      const mainGal = document.getElementById('dt-main');
+      let galTouchX = 0;
+      mainGal.addEventListener('click', () => openLightbox(imgs, curImgIdx));
+      mainGal.addEventListener('touchstart', (e) => { galTouchX = e.touches[0]?.clientX || 0; }, { passive: true });
+      mainGal.addEventListener('touchend', (e) => {
+        const dx = (e.changedTouches[0]?.clientX || 0) - galTouchX;
+        if (Math.abs(dx) > 45 && imgs.length > 1) setGalleryIdx(curImgIdx + (dx < 0 ? 1 : -1));
+      }, { passive: true });
+      document.getElementById('gal-prev')?.addEventListener('click', (e) => { e.stopPropagation(); setGalleryIdx(curImgIdx - 1); });
+      document.getElementById('gal-next')?.addEventListener('click', (e) => { e.stopPropagation(); setGalleryIdx(curImgIdx + 1); });
     }
     appEl.querySelectorAll('[data-gthumb]').forEach((b) => b.addEventListener('click', () => {
-      const idx = Number(b.getAttribute('data-gthumb'));
-      document.getElementById('dt-main-img').src = imgs[idx];
-      appEl.querySelectorAll('[data-gthumb]').forEach((t, i) => t.classList.toggle('active', i === idx));
+      setGalleryIdx(Number(b.getAttribute('data-gthumb')));
     }));
     document.getElementById('dt-fav-btn').addEventListener('click', async (e) => {
       const res = await S.toggleFavorite(l.id);
@@ -1101,29 +1189,119 @@
       });
     });
 
+    document.getElementById('dt-cm-login')?.addEventListener('click', () => openAuthModal('login'));
+
     const loadComments = async () => {
       const wrap = document.getElementById('dt-comments-wrap');
       if (!wrap) return;
       const rows = await S.fetchComments(l.id);
-      wrap.innerHTML = rows.length ? rows.map((cm) => `
-        <div class="comment-item">
-          <div class="flex-between">
-            <strong style="font-size:0.86rem;">${esc(cm.profiles?.full_name || 'Thành viên')} ${cm.profiles?.role === 'ADMIN' ? '<span class="badge badge-shop">Admin</span>' : ''}</strong>
-            <small class="text-muted">${esc(S.timeAgo(cm.created_at))}</small>
+      wrap.innerHTML = rows.length ? rows.map((cm) => {
+        const isAnon = Boolean(cm.is_anonymous);
+        const author = isAnon ? (cm.author_name || 'Người dùng ẩn danh') : (cm.author_name || 'Thành viên');
+        const showAdminBadge = !isAnon && cm.author_role === 'ADMIN';
+        const showVerified = !isAnon && cm.is_verified_seller && !showAdminBadge;
+        const canDelete = Boolean(isAdmin || cm.is_mine);
+        return `
+          <div class="comment-item ${cm.is_pinned ? 'is-pinned' : ''}">
+            <div class="flex-between" style="align-items:flex-start;gap:8px;">
+              <div class="comment-author">
+                <span class="comment-avatar ${isAnon ? 'anon' : ''}">${(!isAnon && cm.author_avatar) ? `<img src="${esc(cm.author_avatar)}" alt="" />` : ic('user', 14)}</span>
+                <div>
+                  <div class="flex-gap" style="gap:5px;">
+                    <strong style="font-size:0.86rem;">${esc(author)}</strong>
+                    ${isAnon ? '<span class="badge badge-muted">Ẩn danh</span>' : ''}
+                    ${cm.is_pinned ? `<span class="badge badge-ok">${ic('pin', 10)} Ghim</span>` : ''}
+                    ${showAdminBadge ? `<span class="badge badge-shop">${ic('shieldCheck', 10)} Shop chính chủ</span>` : ''}
+                    ${showVerified ? `<span class="badge badge-ok">${ic('check', 10)} Uy tín</span>` : ''}
+                  </div>
+                  <small class="text-muted">${esc(S.timeAgo(cm.created_at))}</small>
+                </div>
+              </div>
+              <div class="flex-gap" style="gap:4px;">
+                ${isAdmin ? `<button type="button" class="btn btn-sm btn-outline" style="min-height:28px;padding:0 8px;font-size:0.74rem;" data-dt-cm-pin="${esc(cm.id)}" data-p="${cm.is_pinned ? '1' : '0'}">${cm.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>` : ''}
+                ${canDelete ? `<button type="button" class="btn btn-sm btn-danger" style="min-height:28px;padding:0 8px;font-size:0.74rem;" data-dt-cm-del="${esc(cm.id)}">Xóa</button>` : ''}
+              </div>
+            </div>
+            <p class="comment-body">${esc(cm.content)}</p>
           </div>
-          <p style="margin:4px 0 0;font-size:0.9rem;">${esc(cm.content)}</p>
-        </div>
-      `).join('') : `<p class="text-muted" style="margin:0;font-size:0.86rem;">Chưa có bình luận nào. Hãy đặt câu hỏi đầu tiên!</p>`;
+        `;
+      }).join('') : `<p class="text-muted" style="margin:0;font-size:0.86rem;">Chưa có bình luận nào. Hãy đặt câu hỏi đầu tiên (có thể chọn ẩn danh)!</p>`;
+
+      wrap.querySelectorAll('[data-dt-cm-pin]').forEach((b) => b.addEventListener('click', async () => {
+        const res = await S.pinComment(b.getAttribute('data-dt-cm-pin'), b.getAttribute('data-p') !== '1');
+        showToast(res.ok ? 'Đã cập nhật ghim bình luận.' : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) loadComments();
+      }));
+      wrap.querySelectorAll('[data-dt-cm-del]').forEach((b) => b.addEventListener('click', () => {
+        const cid = b.getAttribute('data-dt-cm-del');
+        openConfirmModal({
+          title: 'Xóa bình luận?',
+          message: 'Bình luận này sẽ bị xóa khỏi bài đăng.',
+          confirmLabel: 'Xóa ngay',
+          danger: true,
+          onConfirm: async () => {
+            const res = await S.deleteComment(cid);
+            showToast(res.ok ? 'Đã xóa bình luận.' : res.message, res.ok ? 'success' : 'error');
+            if (res.ok) loadComments();
+          }
+        });
+      }));
     };
     loadComments();
 
-    document.getElementById('dt-comment-form').addEventListener('submit', async (e) => {
+    const updateCooldownBtn = () => {
+      const btn = document.getElementById('dt-cm-submit');
+      if (!btn) { clearInterval(commentCooldownTimer); return; }
+      const left = Math.ceil((commentCooldownUntil - Date.now()) / 1000);
+      if (left > 0) {
+        btn.disabled = true;
+        btn.textContent = `Đợi ${left}s...`;
+      } else {
+        btn.disabled = false;
+        btn.innerHTML = `${ic('send', 14)} Gửi bình luận`;
+        clearInterval(commentCooldownTimer);
+      }
+    };
+    if (commentCooldownUntil > Date.now()) {
+      updateCooldownBtn();
+      clearInterval(commentCooldownTimer);
+      commentCooldownTimer = setInterval(updateCooldownBtn, 1000);
+    }
+
+    document.getElementById('dt-comment-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      // Honeypot chống bot
+      if (document.getElementById('dt-cm-hp')?.value) return;
+      const left = Math.ceil((commentCooldownUntil - Date.now()) / 1000);
+      if (left > 0) return showToast(`Vui lòng đợi ${left} giây trước khi bình luận tiếp.`, 'error');
+
       const inp = document.getElementById('dt-comment-input');
-      const res = await S.postComment(l.id, inp.value);
-      if (!res.ok) { showToast(res.message, 'error'); if (res.needLogin) openAuthModal('login'); return; }
+      const text = inp.value.trim();
+      if (text.length < 3 || text.length > 500) {
+        return showToast('Bình luận cần từ 3 đến 500 ký tự.', 'error');
+      }
+      const isAnon = Boolean(document.getElementById('dt-cm-anon')?.checked || !S.getState().user?.id);
+      const btn = document.getElementById('dt-cm-submit');
+      btn.disabled = true;
+      const res = await S.postComment(l.id, text, { isAnonymous: isAnon });
+      if (!res.ok) {
+        btn.disabled = false;
+        showToast(res.message, 'error');
+        if (res.needLogin) openAuthModal('login');
+        return;
+      }
       inp.value = '';
-      showToast('Đã đăng bình luận!', 'success');
+      if (document.getElementById('dt-cm-anon')) document.getElementById('dt-cm-anon').checked = false;
+      if (!isAdmin) {
+        commentCooldownUntil = Date.now() + 20000;
+        localStorage.setItem('ccmb_cm_cd_until', String(commentCooldownUntil));
+        updateCooldownBtn();
+        clearInterval(commentCooldownTimer);
+        commentCooldownTimer = setInterval(updateCooldownBtn, 1000);
+      } else {
+        btn.disabled = false;
+      }
+      showToast(isAnon ? 'Đã gửi bình luận ẩn danh!' : 'Đã đăng bình luận!', 'success');
       loadComments();
     });
 

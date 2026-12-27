@@ -2,7 +2,7 @@
 // chimcanhmienbac — Feature: Xuất ảnh đăng Zalo / Facebook
 // Vẽ trực tiếp ảnh PNG 1080×1080 trên trình duyệt (Canvas).
 // Gồm: logo shop, ảnh chim, mã tin, tiêu đề, giá, khu vực,
-// trạng thái và thông tin Zalo Ms Phượng (0985290542 / 0838390083).
+// trạng thái và thông tin Zalo Ms Phượng (0985290542).
 // =========================================================
 
 (function () {
@@ -206,24 +206,26 @@
 
     const c = state.settings?.contact || {};
     const contactName = c.contact_name || 'Ms Phượng';
-    const h1 = listing.contact_phone || c.hotline || '0985290542';
-    const h2 = c.hotline_2 || '0838390083';
-    const nums = h2 && h2 !== h1 ? `${h1}  /  ${h2}` : h1;
+    const rawPhone = String(listing.contact_phone || c.hotline || '0985290542').trim();
+    const cleanDigits = rawPhone.replace(/\D+/g, '');
+    const displayPhone = cleanDigits.length === 10
+      ? `${cleanDigits.slice(0, 4)} ${cleanDigits.slice(4, 7)} ${cleanDigits.slice(7)}`
+      : rawPhone;
 
     ctx.fillStyle = '#fde047';
     ctx.font = '700 20px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
     ctx.fillText(`LIÊN HỆ ZALO CHỐT ĐƠN — ${contactName.toUpperCase()}`, 76, 964);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 38px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.fillText(nums, 76, 1012);
+    ctx.font = '800 44px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
+    ctx.fillText(displayPhone, 76, 1015);
 
     ctx.fillStyle = '#0068ff';
-    roundRect(ctx, W - 280, 952, 204, 58, 29);
+    roundRect(ctx, W - 300, 950, 224, 62, 31);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 24px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
+    ctx.font = '800 25px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Chat Zalo ngay', W - 178, 990);
+    ctx.fillText('Chat Zalo ngay', W - 188, 990);
     ctx.textAlign = 'left';
 
     try {

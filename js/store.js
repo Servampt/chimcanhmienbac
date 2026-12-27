@@ -40,7 +40,8 @@
     adminUsers: [],
     adminUsersLoaded: false,
     adminContacts: [],
-    adminReports: []
+    adminReports: [],
+    adminComments: []
   };
 
   function emit() {
@@ -135,6 +136,7 @@
       state.adminListings = [];
       state.adminContacts = [];
       state.adminReports = [];
+      state.adminComments = [];
       emit();
       return;
     }
@@ -183,6 +185,22 @@
     if (!allRes.error && Array.isArray(allRes.data)) state.adminListings = allRes.data;
     if (!ctRes.error && Array.isArray(ctRes.data)) state.adminContacts = ctRes.data;
     if (!rpRes.error && Array.isArray(rpRes.data)) state.adminReports = rpRes.data;
+    await fetchAdminComments();
+  }
+
+  async function fetchAdminComments() {
+    if (!sb || state.user?.role !== 'ADMIN') return [];
+    let res = await sb.from('comments')
+      .select('id,listing_id,user_id,content,is_anonymous,guest_label,is_pinned,created_at,listings(id,code,title),profiles:user_id(full_name,email,role)')
+      .order('created_at', { ascending: false }).limit(100);
+    if (res.error) {
+      // Fallback nếu chưa chạy migration_anonymous_comments.sql
+      res = await sb.from('comments')
+        .select('id,listing_id,user_id,content,created_at,listings(id,code,title),profiles:user_id(full_name,email,role)')
+        .order('created_at', { ascending: false }).limit(100);
+    }
+    state.adminComments = (!res.error && Array.isArray(res.data)) ? res.data : [];
+    return state.adminComments;
   }
 
   async function init() {
@@ -405,23 +423,86 @@
     emit();
   }
 
-  async function fetchComments(listingId) {
-    if (!sb || !state.schemaReady) return [];
-    const { data, error } = await sb.from('comments').select('id,content,created_at,user_id,profiles:user_id(full_name,avatar_url,role,is_verified_seller)').eq('listing_id', listingId).order('created_at', { ascending: true });
-    return error || !Array.isArray(data) ? [] : data;
+  function isMissingRpcError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return code === '42883' || code === 'PGRST202' || msg.includes('could not find the function') || msg.includes('does not exist');
   }
 
-  async function postComment(listingId, content) {
-    if (!sb || !state.user?.id) return { ok: false, needLogin: true, message: 'Vui lòng đăng nhập để bình luận.' };
-    const { error } = await sb.from('comments').insert({ listing_id: listingId, user_id: state.user.id, content: String(content || '').trim() });
+  async function fetchComments(listingId) {
+    if (!sb || !state.schemaReady) return [];
+    const rpcRes = await sb.rpc('get_listing_comments', { p_listing_id: listingId });
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) return rpcRes.data;
+    if (!isMissingRpcError(rpcRes.error)) return [];
+
+    // Graceful fallback nếu chưa chạy migration_anonymous_comments.sql
+    const { data, error } = await sb.from('comments')
+      .select('id,listing_id,content,created_at,user_id,profiles:user_id(full_name,avatar_url,role,is_verified_seller)')
+      .eq('listing_id', listingId).order('created_at', { ascending: true });
+    if (error || !Array.isArray(data)) return [];
+    return data.map((cm) => ({
+      id: cm.id,
+      listing_id: cm.listing_id,
+      content: cm.content,
+      is_anonymous: false,
+      is_pinned: false,
+      author_name: cm.profiles?.full_name || 'Thành viên',
+      author_avatar: cm.profiles?.avatar_url || '',
+      author_role: cm.profiles?.role || 'USER',
+      is_verified_seller: Boolean(cm.profiles?.is_verified_seller),
+      is_mine: Boolean(state.user?.id && cm.user_id === state.user.id),
+      created_at: cm.created_at
+    }));
+  }
+
+  async function postComment(listingId, content, options = {}) {
+    if (!sb || !state.schemaReady) return { ok: false, message: 'Hệ thống đang chờ kết nối Supabase.' };
+    const text = String(content || '').trim();
+    if (text.length < 3 || text.length > 500) {
+      return { ok: false, message: 'Bình luận cần dài từ 3 đến 500 ký tự.' };
+    }
+    const wantAnon = Boolean(options.isAnonymous || !state.user?.id);
+    const rpcRes = await sb.rpc('post_comment', {
+      p_listing_id: listingId,
+      p_content: text,
+      p_is_anonymous: wantAnon,
+      p_guest_label: !state.user?.id ? 'Khách ẩn danh' : ''
+    });
+    if (!rpcRes.error) return { ok: true, data: rpcRes.data };
+    if (!isMissingRpcError(rpcRes.error)) {
+      return { ok: false, message: rpcRes.error.message || 'Không gửi được bình luận.' };
+    }
+
+    // Graceful fallback khi chưa chạy migration_anonymous_comments.sql
+    if (!state.user?.id) {
+      return { ok: false, needLogin: true, message: 'Chưa bật migration bình luận ẩn danh — tạm thời vui lòng đăng nhập để bình luận.' };
+    }
+    if (wantAnon) {
+      return { ok: false, message: 'Cần chạy file supabase/migration_anonymous_comments.sql trên Supabase để bảo mật bình luận ẩn danh.' };
+    }
+    const { error } = await sb.from('comments').insert({ listing_id: listingId, user_id: state.user.id, content: text });
     if (error) return { ok: false, message: error.message };
+    return { ok: true };
+  }
+
+  async function pinComment(id, isPinned) {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ Admin mới có quyền ghim bình luận.' };
+    const { error } = await sb.from('comments').update({ is_pinned: Boolean(isPinned) }).eq('id', id);
+    if (error) return { ok: false, message: error.message };
+    await fetchAdminComments();
+    emit();
     return { ok: true };
   }
 
   async function deleteComment(id) {
     if (!sb) return { ok: false };
     const { error } = await sb.from('comments').delete().eq('id', id);
-    return error ? { ok: false, message: error.message } : { ok: true };
+    if (error) return { ok: false, message: error.message };
+    if (state.user?.role === 'ADMIN') {
+      state.adminComments = state.adminComments.filter((c) => c.id !== id);
+      emit();
+    }
+    return { ok: true };
   }
 
   async function fetchSellerReviews(sellerId) {
@@ -676,7 +757,7 @@
     toggleFavorite,
     saveSearch, toggleSavedSearch, deleteSavedSearch,
     markNotificationRead,
-    fetchComments, postComment, deleteComment,
+    fetchComments, postComment, pinComment, deleteComment, fetchAdminComments,
     fetchSellerReviews, submitReview,
     submitContact, submitReport,
     saveSetting,

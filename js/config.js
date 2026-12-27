@@ -18,9 +18,7 @@ window.CCMB_DEFAULTS = {
   contact: {
     contact_name: 'Ms Phượng',
     hotline: '0985290542',
-    hotline_2: '0838390083',
     zalo_url: 'https://zalo.me/0985290542',
-    zalo_url_2: 'https://zalo.me/0838390083',
     zalo_group_url: '',
     fanpage_url: '',
     fb_group_url: '',
@@ -33,7 +31,8 @@ window.CCMB_DEFAULTS = {
   posting: {
     allow_user_posting: true,
     require_admin_approval: true,
-    auto_publish_shop: true
+    auto_publish_shop: true,
+    allow_anonymous_comments: true
   },
   // Danh mục mặc định chỉ dùng hiển thị khung lọc khi chưa kết nối Supabase.
   // KHÔNG chứa bất kỳ bài bán giả, sao giả hay số lượng giả nào.

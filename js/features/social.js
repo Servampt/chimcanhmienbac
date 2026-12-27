@@ -28,14 +28,10 @@
     const name = String(c.contact_name || 'Ms Phượng').trim();
     const items = [];
     const hotline = String(c.hotline || '').trim();
-    const hotline2 = String(c.hotline_2 || '').trim();
     const zalo = safeUrl(c.zalo_url || hotline);
-    const zalo2 = safeUrl(c.zalo_url_2 || hotline2);
 
-    if (zalo) items.push({ label: `Chat Zalo ${name} (${hotline || 'Số 1'})`, href: zalo, cls: 'zalo', iconName: 'zalo', external: true });
-    if (zalo2 && zalo2 !== zalo) items.push({ label: `Chat Zalo ${name} (${hotline2 || 'Số 2'})`, href: zalo2, cls: 'zalo', iconName: 'zalo', external: true });
-    if (hotline) items.push({ label: `Gọi ${hotline}`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', iconName: 'phone', external: false });
-    if (hotline2 && hotline2 !== hotline) items.push({ label: `Gọi ${hotline2}`, href: `tel:${hotline2.replace(/\s+/g, '')}`, cls: 'phone', iconName: 'phone', external: false });
+    if (zalo) items.push({ label: `Chat Zalo ${name}${hotline ? ` (${hotline})` : ''}`, href: zalo, cls: 'zalo', iconName: 'zalo', external: true });
+    if (hotline) items.push({ label: `Gọi trực tiếp: ${hotline}`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', iconName: 'phone', external: false });
 
     const msg = safeUrl(c.messenger_url);
     if (msg) items.push({ label: 'Nhắn Messenger', href: msg, cls: 'msg', iconName: 'message', external: true });
@@ -57,9 +53,7 @@
     const b = brandCfg || {};
     const name = String(c.contact_name || 'Ms Phượng').trim();
     const h1 = String(c.hotline || '0985290542').trim();
-    const h2 = String(c.hotline_2 || '0838390083').trim();
     const z1 = safeUrl(c.zalo_url || h1);
-    const z2 = safeUrl(c.zalo_url_2 || h2);
     const bgUrl = safeUrl(b.banner_image_url);
     const subtitle = b.banner_subtitle || b.slogan || 'Quay video thực tế, giao dịch rõ ràng, hỗ trợ gửi xe khách toàn Miền Bắc.';
 
@@ -87,22 +81,16 @@
             <span class="hero-pill">${ic('zalo', 14)} Tư vấn &amp; Chốt đơn trực tiếp qua Zalo</span>
             ${isAdminEdit ? `<button type="button" class="btn btn-sm btn-accent" id="hero-inline-edit-btn">${ic('edit', 13)} Sửa banner &amp; liên hệ</button>` : ''}
           </div>
-          <h2>Muốn mua tất cả liên hệ qua Zalo: <strong>${esc(name)}</strong></h2>
+          <h2>Muốn mua liên hệ Zalo: <strong>${esc(name)}</strong></h2>
           <p class="hero-sub">${esc(subtitle)}</p>
-          <div class="hotline-pills-row">
-            ${h1 ? `
-              <div class="hotline-num-chip">
+          ${h1 ? `
+            <div class="hotline-pills-row">
+              <div class="hotline-num-chip single">
                 <a class="tabular" href="tel:${esc(h1.replace(/\s+/g, ''))}">${esc(h1)}</a>
-                <button type="button" class="copy-num-btn" data-copy-num="${esc(h1)}" aria-label="Copy số ${esc(h1)}">${ic('copy', 12)} Copy</button>
+                <button type="button" class="copy-num-btn" data-copy-num="${esc(h1)}" aria-label="Copy số ${esc(h1)}">${ic('copy', 13)} Copy số</button>
               </div>
-            ` : ''}
-            ${h2 && h2 !== h1 ? `
-              <div class="hotline-num-chip">
-                <a class="tabular" href="tel:${esc(h2.replace(/\s+/g, ''))}">${esc(h2)}</a>
-                <button type="button" class="copy-num-btn" data-copy-num="${esc(h2)}" aria-label="Copy số ${esc(h2)}">${ic('copy', 12)} Copy</button>
-              </div>
-            ` : ''}
-          </div>
+            </div>
+          ` : ''}
           <div class="hero-meta">
             ${c.working_hours ? `<span>${ic('clock', 13)} Giờ hỗ trợ: ${esc(c.working_hours)}</span>` : ''}
             ${c.address ? `<span>${ic('mapPin', 13)} ${esc(c.address)}</span>` : ''}
@@ -110,8 +98,7 @@
         </div>
         <div class="hero-banner-actions">
           ${z1 ? `<a class="btn btn-zalo btn-lg" href="${esc(z1)}" target="_blank" rel="noopener noreferrer">${ic('zalo', 18)} Chat Zalo ngay</a>` : ''}
-          ${h1 ? `<a class="btn btn-outline-light btn-lg" href="tel:${esc(h1.replace(/\s+/g, ''))}">${ic('phone', 17)} Gọi trực tiếp</a>` : ''}
-          ${z2 && z2 !== z1 ? `<a class="btn btn-outline-light btn-sm" href="${esc(z2)}" target="_blank" rel="noopener noreferrer">${ic('zalo', 15)} Zalo phụ: ${esc(h2)}</a>` : ''}
+          ${h1 ? `<a class="btn btn-outline-light btn-lg" href="tel:${esc(h1.replace(/\s+/g, ''))}">${ic('phone', 17)} Gọi ${esc(h1)}</a>` : ''}
         </div>
       </section>
 

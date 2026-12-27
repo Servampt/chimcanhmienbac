@@ -72,6 +72,7 @@
             <button class="tab-btn ${activeTab === 'locations' ? 'active' : ''}" data-atab="locations">Khu vực (${st.locations.length})</button>
             <button class="tab-btn ${activeTab === 'settings' ? 'active' : ''}" data-atab="settings">Cấu hình &amp; Liên hệ</button>
             <button class="tab-btn ${activeTab === 'users' ? 'active' : ''}" data-atab="users">Thành viên</button>
+            <button class="tab-btn ${activeTab === 'comments' ? 'active' : ''}" data-atab="comments">Bình luận (${st.adminComments.length})</button>
             <button class="tab-btn ${activeTab === 'inbox' ? 'active' : ''}" data-atab="inbox">Liên hệ &amp; Báo cáo ${(countNewCt + countOpenRp) ? `<span class="badge badge-danger">${countNewCt + countOpenRp}</span>` : ''}</button>
           </div>
 
@@ -374,12 +375,8 @@
               <div class="field"><label>Tên người phụ trách</label><input class="input" name="contact_name" value="${esc(c.contact_name || 'Ms Phượng')}" placeholder="Ms Phượng" /></div>
               <div class="field"><label>Giờ hỗ trợ</label><input class="input" name="working_hours" value="${esc(c.working_hours || '')}" /></div>
             </div>
-            <div class="form-grid-2 mb-2">
-              <div class="field"><label>Hotline / SĐT 1</label><input class="input tabular" name="hotline" value="${esc(c.hotline || '')}" placeholder="0985290542" /></div>
-              <div class="field"><label>Hotline / SĐT 2</label><input class="input tabular" name="hotline_2" value="${esc(c.hotline_2 || '')}" placeholder="0838390083" /></div>
-            </div>
-            <div class="field mb-2"><label>Link Zalo 1</label><input class="input" name="zalo_url" value="${esc(c.zalo_url || '')}" placeholder="https://zalo.me/0985290542" /></div>
-            <div class="field mb-2"><label>Link Zalo 2</label><input class="input" name="zalo_url_2" value="${esc(c.zalo_url_2 || '')}" placeholder="https://zalo.me/0838390083" /></div>
+            <div class="field mb-2"><label>Hotline / Số điện thoại Zalo</label><input class="input tabular" name="hotline" value="${esc(c.hotline || '')}" placeholder="0985290542" /></div>
+            <div class="field mb-2"><label>Link Zalo cá nhân / OA</label><input class="input" name="zalo_url" value="${esc(c.zalo_url || '')}" placeholder="https://zalo.me/0985290542" /></div>
             <div class="field mb-2"><label>Link Nhóm Zalo</label><input class="input" name="zalo_group_url" value="${esc(c.zalo_group_url || '')}" /></div>
             <div class="field mb-2"><label>Link Fanpage Facebook</label><input class="input" name="fanpage_url" value="${esc(c.fanpage_url || '')}" /></div>
             <div class="field mb-2"><label>Link Messenger</label><input class="input" name="messenger_url" value="${esc(c.messenger_url || '')}" /></div>
@@ -393,7 +390,8 @@
           <h3 class="mb-2">Cấu hình kiểm duyệt đăng tin</h3>
           <label class="checkbox-row mb-2"><input type="checkbox" name="allow_user_posting" ${p.allow_user_posting !== false ? 'checked' : ''} /> Cho phép thành viên thường đăng tin</label>
           <label class="checkbox-row mb-2"><input type="checkbox" name="require_admin_approval" ${p.require_admin_approval !== false ? 'checked' : ''} /> Bắt buộc Admin duyệt tin thành viên trước khi hiện</label>
-          <label class="checkbox-row mb-3"><input type="checkbox" name="auto_publish_shop" ${p.auto_publish_shop !== false ? 'checked' : ''} /> Tự động công khai tin Shop chính chủ của Admin</label>
+          <label class="checkbox-row mb-2"><input type="checkbox" name="auto_publish_shop" ${p.auto_publish_shop !== false ? 'checked' : ''} /> Tự động công khai tin Shop chính chủ của Admin</label>
+          <label class="checkbox-row mb-3"><input type="checkbox" name="allow_anonymous_comments" ${p.allow_anonymous_comments !== false ? 'checked' : ''} /> Cho phép khách chưa đăng nhập bình luận ẩn danh</label>
           <button type="submit" class="btn btn-secondary">Lưu cấu hình đăng tin</button>
         </form>
       `;
@@ -414,11 +412,67 @@
         const next = {
           allow_user_posting: e.target.querySelector('[name="allow_user_posting"]').checked,
           require_admin_approval: e.target.querySelector('[name="require_admin_approval"]').checked,
-          auto_publish_shop: e.target.querySelector('[name="auto_publish_shop"]').checked
+          auto_publish_shop: e.target.querySelector('[name="auto_publish_shop"]').checked,
+          allow_anonymous_comments: e.target.querySelector('[name="allow_anonymous_comments"]').checked
         };
         const res = await S.saveSetting('posting', next);
-        showToast(res.ok ? 'Đã lưu cấu hình đăng tin!' : res.message, res.ok ? 'success' : 'error');
+        showToast(res.ok ? 'Đã lưu cấu hình đăng tin & bình luận!' : res.message, res.ok ? 'success' : 'error');
       });
+    } else if (activeTab === 'comments') {
+      body.innerHTML = `
+        <div class="mb-2 flex-between">
+          <p class="text-muted" style="margin:0;">Kiểm duyệt bình luận gần đây. Xóa nhanh spam hoặc ghim phản hồi Shop chính chủ.</p>
+          <button class="btn btn-outline btn-sm" id="adm-refresh-cm">↻ Tải lại</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tin đăng</th><th>Người gửi</th><th>Nội dung</th><th>Thời gian</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.adminComments.length ? st.adminComments.map((cm) => {
+                const isAnon = Boolean(cm.is_anonymous || !cm.user_id);
+                const who = isAnon ? (cm.guest_label || 'Ẩn danh') : (cm.profiles?.full_name || cm.profiles?.email || 'Thành viên');
+                return `
+                  <tr>
+                    <td><a href="#/tin/${esc(cm.listing_id)}"><strong>${esc(cm.listings?.code || 'TIN')}</strong><div class="text-muted" style="font-size:0.78rem;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(cm.listings?.title || '')}</div></a></td>
+                    <td><strong>${esc(who)}</strong> ${isAnon ? '<span class="badge badge-warn">Ẩn danh</span>' : (cm.profiles?.role === 'ADMIN' ? '<span class="badge badge-shop">Admin</span>' : '')}</td>
+                    <td style="max-width:300px;">${cm.is_pinned ? '<span class="badge badge-ok">Ghim</span> ' : ''}${esc(cm.content)}</td>
+                    <td class="text-muted" style="white-space:nowrap;">${esc(S.timeAgo(cm.created_at))}</td>
+                    <td>
+                      <div class="flex-gap" style="gap:4px;">
+                        <button class="btn btn-sm btn-outline" data-cm-pin="${esc(cm.id)}" data-p="${cm.is_pinned ? '1' : '0'}">${cm.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
+                        <button class="btn btn-sm btn-danger" data-cm-del="${esc(cm.id)}">Xóa</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('') : `<tr><td colspan="5" class="text-muted" style="text-align:center;">Chưa có bình luận nào.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('adm-refresh-cm').addEventListener('click', async () => {
+        await S.fetchAdminComments();
+        rerender();
+      });
+      body.querySelectorAll('[data-cm-pin]').forEach((b) => b.addEventListener('click', async () => {
+        const res = await S.pinComment(b.getAttribute('data-cm-pin'), b.getAttribute('data-p') !== '1');
+        showToast(res.ok ? 'Đã cập nhật ghim bình luận.' : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) rerender();
+      }));
+      body.querySelectorAll('[data-cm-del]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-cm-del');
+        openConfirmModal({
+          title: 'Xóa bình luận này?',
+          message: 'Bình luận sẽ bị xóa vĩnh viễn khỏi bài đăng.',
+          confirmLabel: 'Xóa ngay',
+          danger: true,
+          onConfirm: async () => {
+            const res = await S.deleteComment(id);
+            showToast(res.ok ? 'Đã xóa bình luận.' : res.message, res.ok ? 'success' : 'error');
+            if (res.ok) rerender();
+          }
+        });
+      }));
     } else if (activeTab === 'users') {
       body.innerHTML = `
         <div class="mb-2 flex-between">
