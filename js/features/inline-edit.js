@@ -112,6 +112,18 @@
         location.hash = `#/sua-tin/${btn.getAttribute('data-adm-edit')}`;
       });
     });
+    scope.querySelectorAll('[data-adm-clone]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-adm-clone');
+        const st = S.getState();
+        const src = st.adminListings.find((x) => x.id === id) || st.listings.find((x) => x.id === id) || st.myListings.find((x) => x.id === id);
+        if (!src) return;
+        S.setCloneDraft(src);
+        showToast('Đã sao chép thông tin sang form đăng tin mới (chưa tự đăng).', 'info');
+        location.hash = '#/dang-tin';
+      });
+    });
     scope.querySelectorAll('[data-adm-pin]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();

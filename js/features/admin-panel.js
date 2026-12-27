@@ -73,6 +73,7 @@
             <button class="tab-btn ${activeTab === 'settings' ? 'active' : ''}" data-atab="settings">Cấu hình &amp; Liên hệ</button>
             <button class="tab-btn ${activeTab === 'users' ? 'active' : ''}" data-atab="users">Thành viên</button>
             <button class="tab-btn ${activeTab === 'comments' ? 'active' : ''}" data-atab="comments">Bình luận (${st.adminComments.length})</button>
+            <button class="tab-btn ${activeTab === 'feedbacks' ? 'active' : ''}" data-atab="feedbacks">Feedback (${st.adminFeedbacks.length})</button>
             <button class="tab-btn ${activeTab === 'inbox' ? 'active' : ''}" data-atab="inbox">Liên hệ &amp; Báo cáo ${(countNewCt + countOpenRp) ? `<span class="badge badge-danger">${countNewCt + countOpenRp}</span>` : ''}</button>
           </div>
 
@@ -154,6 +155,7 @@
                       <button class="btn btn-sm btn-outline" data-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
                       <button class="btn btn-sm btn-outline" data-sold="${esc(l.id)}" data-st="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
                       <a class="btn btn-sm btn-outline" href="#/sua-tin/${esc(l.id)}">Sửa</a>
+                      <button class="btn btn-sm btn-outline" data-clone="${esc(l.id)}">Nhân bản</button>
                       <button class="btn btn-sm btn-danger" data-del="${esc(l.id)}">Xóa</button>
                     </div>
                   </td>
@@ -202,6 +204,14 @@
         const next = b.getAttribute('data-st') === 'SOLD' ? 'APPROVED' : 'SOLD';
         await S.patchListing(b.getAttribute('data-sold'), { status: next });
         rerender();
+      }));
+      body.querySelectorAll('[data-clone]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-clone');
+        const src = allListings.find((x) => x.id === id);
+        if (!src) return;
+        S.setCloneDraft(src);
+        showToast('Đã sao chép sang form đăng tin mới (chưa tự đăng).', 'info');
+        location.hash = '#/dang-tin';
       }));
       body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
         const id = b.getAttribute('data-del');
@@ -354,6 +364,8 @@
       const b = st.settings.brand || {};
       const c = st.settings.contact || {};
       const p = st.settings.posting || {};
+      const pol = st.settings.shipping_policy || window.CCMB_DEFAULTS?.shipping_policy || {};
+      const polLines = Array.isArray(pol.items) ? pol.items.join('\n') : '';
       body.innerHTML = `
         <div class="two-col">
           <form class="card-panel" id="adm-brand-form">
@@ -394,6 +406,19 @@
           <label class="checkbox-row mb-3"><input type="checkbox" name="allow_anonymous_comments" ${p.allow_anonymous_comments !== false ? 'checked' : ''} /> Cho phép khách chưa đăng nhập bình luận ẩn danh</label>
           <button type="submit" class="btn btn-secondary">Lưu cấu hình đăng tin</button>
         </form>
+
+        <form class="card-panel mt-3" id="adm-policy-form" style="max-width:720px;">
+          <h3 class="mb-2">Chính sách giao dịch &amp; gửi xe Miền Bắc (hiện trên #/tin/:id)</h3>
+          <div class="field mb-2">
+            <label>Tiêu đề hộp chính sách</label>
+            <input class="input" name="title" value="${esc(pol.title || 'Chính sách giao dịch & gửi xe Miền Bắc')}" required />
+          </div>
+          <div class="field mb-3">
+            <label>Nội dung từng ý (mỗi dòng 1 ý ngắn gọn)</label>
+            <textarea class="textarea" name="items_text" rows="5" required>${esc(polLines)}</textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Lưu chính sách gửi xe</button>
+        </form>
       `;
       document.getElementById('adm-brand-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -407,17 +432,143 @@
         showToast(res.ok ? 'Đã lưu thông tin liên hệ!' : res.message, res.ok ? 'success' : 'error');
         window.CCMBSocial?.renderFloatingMenu?.(S);
       });
-      document.getElementById('adm-posting-form').addEventListener('submit', async (e) => {
+      document.getElementById('adm-policy-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const next = {
-          allow_user_posting: e.target.querySelector('[name="allow_user_posting"]').checked,
-          require_admin_approval: e.target.querySelector('[name="require_admin_approval"]').checked,
-          auto_publish_shop: e.target.querySelector('[name="auto_publish_shop"]').checked,
-          allow_anonymous_comments: e.target.querySelector('[name="allow_anonymous_comments"]').checked
-        };
-        const res = await S.saveSetting('posting', next);
-        showToast(res.ok ? 'Đã lưu cấu hình đăng tin & bình luận!' : res.message, res.ok ? 'success' : 'error');
+        const fd = new FormData(e.target);
+        const items = String(fd.get('items_text') || '').split('\n').map((s) => s.trim()).filter(Boolean);
+        const res = await S.saveSetting('shipping_policy', { title: String(fd.get('title') || '').trim(), items });
+        showToast(res.ok ? 'Đã lưu chính sách giao dịch!' : res.message, res.ok ? 'success' : 'error');
       });
+    } else if (activeTab === 'feedbacks') {
+      const compressFb = (file) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('File ảnh không hợp lệ.'));
+          img.onload = () => {
+            const scale = Math.min(1, 1080 / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Không nén được ảnh.')), 'image/jpeg', 0.78);
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      body.innerHTML = `
+        <div class="mb-2 flex-between">
+          <p class="text-muted" style="margin:0;">Ảnh thật "Khách đã nhận chim" hiển thị ở Trang chủ (chỉ hiện khi có ít nhất 1 mục đang bật).</p>
+          <button class="btn btn-primary btn-sm" id="adm-add-fb">+ Thêm feedback</button>
+        </div>
+        ${!st.feedbacksReady ? `<div class="setup-banner mb-2"><span>Chưa chạy file <code>supabase/migration_zalo_conversion.sql</code> trên Supabase để tạo bảng <code>customer_feedbacks</code>.</span></div>` : ''}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ảnh</th><th>Chú thích</th><th>Khu vực / Loài</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${st.adminFeedbacks.length ? st.adminFeedbacks.map((fb) => `
+                <tr>
+                  <td><img src="${esc(fb.image_url)}" alt="" style="width:68px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--border);" /></td>
+                  <td style="max-width:260px;">${esc(fb.caption || '—')}</td>
+                  <td>${esc([fb.species_name, fb.customer_area].filter(Boolean).join(' • ') || '—')}${fb.delivered_at ? `<div class="text-muted" style="font-size:0.78rem;">${esc(new Date(fb.delivered_at).toLocaleDateString('vi-VN'))}</div>` : ''}</td>
+                  <td>${fb.is_visible ? '<span class="badge badge-ok">Đang hiện</span>' : '<span class="badge badge-muted">Đang ẩn</span>'}</td>
+                  <td>
+                    <div class="flex-gap" style="gap:4px;">
+                      <button class="btn btn-sm btn-outline" data-fb-tg="${esc(fb.id)}" data-v="${fb.is_visible ? '0' : '1'}">${fb.is_visible ? 'Ẩn' : 'Hiện'}</button>
+                      <button class="btn btn-sm btn-danger" data-fb-del="${esc(fb.id)}" data-u="${esc(fb.image_url)}">Xóa</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : `<tr><td colspan="5" class="text-muted" style="text-align:center;">Chưa có ảnh feedback khách đã nhận chim.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('adm-add-fb').addEventListener('click', () => {
+        openModal(`
+          <div class="modal-head"><h3>+ Thêm ảnh Khách đã nhận chim</h3><button class="icon-btn" type="button" data-close-modal>✕</button></div>
+          <form id="fb-form">
+            <div class="field mb-2">
+              <label>Chọn ảnh từ máy (tự nén JPEG vào Storage listings/feedbacks/)</label>
+              <input type="file" class="input" id="fb-file" accept="image/*" style="padding:7px 10px;" />
+            </div>
+            <div class="field mb-2">
+              <label>Hoặc dán URL ảnh trực tiếp</label>
+              <input class="input" id="fb-url" name="image_url" placeholder="https://..." />
+            </div>
+            <div class="field mb-2"><label>Chú thích ngắn</label><input class="input" name="caption" placeholder="VD: Anh Hưng nhận Chào mào khỏe, gửi xe an toàn" /></div>
+            <div class="form-grid-2 mb-2">
+              <div class="field"><label>Loài chim</label><input class="input" name="species_name" placeholder="VD: Chào Mào" /></div>
+              <div class="field"><label>Khu vực khách</label><input class="input" name="customer_area" placeholder="VD: Hải Phòng" /></div>
+            </div>
+            <div class="form-grid-2 mb-3">
+              <div class="field"><label>Ngày giao</label><input type="date" class="input" name="delivered_at" /></div>
+              <div class="field" style="justify-content:flex-end;"><label class="checkbox-row" style="height:42px;"><input type="checkbox" name="is_visible" checked /> Hiển thị công khai</label></div>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;" id="fb-submit-btn">Lưu feedback</button>
+          </form>
+        `);
+        document.getElementById('fb-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const btn = document.getElementById('fb-submit-btn');
+          btn.disabled = true;
+          btn.textContent = 'Đang lưu...';
+          try {
+            let imgUrl = document.getElementById('fb-url').value.trim();
+            const file = document.getElementById('fb-file').files?.[0];
+            if (file) {
+              const blob = await compressFb(file);
+              const up = await S.uploadFeedbackImage(blob, 'jpg');
+              if (!up.ok) throw new Error(up.message || 'Không tải được ảnh feedback.');
+              imgUrl = up.url;
+            }
+            if (!imgUrl) throw new Error('Vui lòng chọn file ảnh hoặc dán URL ảnh.');
+            const fd = Object.fromEntries(new FormData(ev.target).entries());
+            const res = await S.saveFeedback({
+              image_url: imgUrl,
+              caption: fd.caption,
+              species_name: fd.species_name,
+              customer_area: fd.customer_area,
+              delivered_at: fd.delivered_at || null,
+              is_visible: Boolean(ev.target.querySelector('[name="is_visible"]').checked)
+            });
+            if (!res.ok) throw new Error(res.message);
+            closeModal();
+            showToast('Đã thêm ảnh khách đã nhận chim!', 'success');
+            rerender();
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = 'Lưu feedback';
+            showToast(err.message || 'Lỗi lưu feedback.', 'error');
+          }
+        });
+      });
+      body.querySelectorAll('[data-fb-tg]').forEach((b) => b.addEventListener('click', async () => {
+        const id = b.getAttribute('data-fb-tg');
+        const row = st.adminFeedbacks.find((x) => x.id === id);
+        if (!row) return;
+        const res = await S.saveFeedback(Object.assign({}, row, { is_visible: b.getAttribute('data-v') === '1' }));
+        showToast(res.ok ? 'Đã cập nhật hiển thị.' : res.message, res.ok ? 'success' : 'error');
+        if (res.ok) rerender();
+      }));
+      body.querySelectorAll('[data-fb-del]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-fb-del');
+        const u = b.getAttribute('data-u');
+        openConfirmModal({
+          title: 'Xóa ảnh feedback?',
+          message: 'Ảnh sẽ bị xóa khỏi danh sách Khách đã nhận chim.',
+          confirmLabel: 'Xóa ngay',
+          danger: true,
+          onConfirm: async () => {
+            const res = await S.deleteFeedback(id, u);
+            showToast(res.ok ? 'Đã xóa feedback.' : res.message, res.ok ? 'success' : 'error');
+            if (res.ok) rerender();
+          }
+        });
+      }));
     } else if (activeTab === 'comments') {
       body.innerHTML = `
         <div class="mb-2 flex-between">

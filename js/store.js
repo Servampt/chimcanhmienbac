@@ -25,23 +25,28 @@
     settings: {
       brand: Object.assign({}, DEF.brand),
       contact: Object.assign({}, DEF.contact),
-      posting: Object.assign({}, DEF.posting)
+      posting: Object.assign({}, DEF.posting),
+      shipping_policy: JSON.parse(JSON.stringify(DEF.shipping_policy))
     },
     species: JSON.parse(JSON.stringify(DEF.species)),
     accessoryCategories: JSON.parse(JSON.stringify(DEF.accessory_categories)),
     locations: JSON.parse(JSON.stringify(DEF.locations)),
     listings: [],
     myListings: [],
+    feedbacks: [],
+    feedbacksReady: false,
     favorites: new Set(),
     savedSearches: [],
     notifications: [],
+    cloneDraft: null,
     // Admin caches
     adminListings: [],
     adminUsers: [],
     adminUsersLoaded: false,
     adminContacts: [],
     adminReports: [],
-    adminComments: []
+    adminComments: [],
+    adminFeedbacks: []
   };
 
   function emit() {
@@ -87,13 +92,22 @@
     state.loading = true;
     state.error = null;
     try {
-      const [setRes, spRes, acRes, locRes, listRes] = await Promise.all([
+      const [setRes, spRes, acRes, locRes, listRes, fbRes] = await Promise.all([
         sb.from('site_settings').select('key,value'),
         sb.from('species').select('id,name,slug,image_url,emoji,group_type,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('accessory_categories').select('id,name,slug,icon,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('locations').select('id,province,district,is_featured,sort_order').order('sort_order', { ascending: true }),
-        sb.from('listings').select(LISTING_SELECT).in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200)
+        sb.from('listings').select(LISTING_SELECT).in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200),
+        sb.from('customer_feedbacks').select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at').eq('is_visible', true).order('sort_order', { ascending: true }).order('created_at', { ascending: false }).limit(24)
       ]);
+
+      if (!fbRes.error && Array.isArray(fbRes.data)) {
+        state.feedbacksReady = true;
+        state.feedbacks = fbRes.data;
+      } else {
+        state.feedbacksReady = false;
+        state.feedbacks = [];
+      }
 
       if (listRes.error) {
         if (String(listRes.error.message || '').includes('does not exist') || listRes.error.code === '42P01') {
@@ -112,6 +126,7 @@
           if (row.key === 'brand' && row.value) state.settings.brand = Object.assign({}, DEF.brand, row.value);
           if (row.key === 'contact' && row.value) state.settings.contact = Object.assign({}, DEF.contact, row.value);
           if (row.key === 'posting' && row.value) state.settings.posting = Object.assign({}, DEF.posting, row.value);
+          if (row.key === 'shipping_policy' && row.value) state.settings.shipping_policy = Object.assign({}, DEF.shipping_policy, row.value);
         });
         applyAccentColor();
       }
@@ -185,7 +200,21 @@
     if (!allRes.error && Array.isArray(allRes.data)) state.adminListings = allRes.data;
     if (!ctRes.error && Array.isArray(ctRes.data)) state.adminContacts = ctRes.data;
     if (!rpRes.error && Array.isArray(rpRes.data)) state.adminReports = rpRes.data;
-    await fetchAdminComments();
+    await Promise.all([fetchAdminComments(), fetchAdminFeedbacks()]);
+  }
+
+  async function fetchAdminFeedbacks() {
+    if (!sb || state.user?.role !== 'ADMIN') return [];
+    const res = await sb.from('customer_feedbacks')
+      .select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at')
+      .order('sort_order', { ascending: true }).order('created_at', { ascending: false }).limit(100);
+    if (!res.error && Array.isArray(res.data)) {
+      state.feedbacksReady = true;
+      state.adminFeedbacks = res.data;
+    } else {
+      state.adminFeedbacks = [];
+    }
+    return state.adminFeedbacks;
   }
 
   async function fetchAdminComments() {
@@ -352,10 +381,81 @@
     return { ok: true };
   }
 
+  function extractStoragePath(rawUrl) {
+    const u = String(rawUrl || '').trim();
+    if (!u || !/^https?:\/\//i.test(u)) return null;
+    const cfgUrl = String(window.CCMB_SUPABASE_CONFIG?.url || '').replace(/\/+$/, '');
+    const marker = '/storage/v1/object/public/listings/';
+    if (cfgUrl && !u.startsWith(cfgUrl + marker)) return null;
+    const idx = u.indexOf(marker);
+    if (idx === -1) return null;
+    const rawPath = u.slice(idx + marker.length).split('?')[0].split('#')[0];
+    return rawPath ? decodeURIComponent(rawPath) : null;
+  }
+
+  async function removeStorageFilesBestEffort(urls) {
+    if (!sb || !Array.isArray(urls) || !urls.length) return;
+    const paths = [...new Set(urls.map(extractStoragePath).filter(Boolean))];
+    if (!paths.length) return;
+    try {
+      const { error } = await sb.storage.from('listings').remove(paths);
+      if (error) console.warn('Không dọn được file Storage cũ:', error.message);
+    } catch (err) {
+      console.warn('Lỗi dọn file Storage:', err);
+    }
+  }
+
+  async function uploadFeedbackImage(blob, ext = 'jpg') {
+    if (!sb || !state.user?.id) return { ok: false, message: 'Chưa đăng nhập hoặc chưa nối Supabase.' };
+    const path = `feedbacks/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await sb.storage.from('listings').upload(path, blob, {
+      contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}`,
+      upsert: false
+    });
+    if (error) return { ok: false, message: error.message };
+    const { data } = sb.storage.from('listings').getPublicUrl(path);
+    return { ok: true, url: data?.publicUrl || '' };
+  }
+
+  async function saveFeedback(item) {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
+    const row = {
+      image_url: String(item.image_url || '').trim(),
+      caption: String(item.caption || '').trim(),
+      customer_area: String(item.customer_area || '').trim(),
+      species_name: String(item.species_name || '').trim(),
+      delivered_at: item.delivered_at || null,
+      is_visible: item.is_visible !== false,
+      sort_order: Number(item.sort_order) || 100
+    };
+    const res = item.id
+      ? await sb.from('customer_feedbacks').update(row).eq('id', item.id)
+      : await sb.from('customer_feedbacks').insert(row);
+    if (res.error) return { ok: false, message: res.error.message };
+    await Promise.all([refreshPublicData(), fetchAdminFeedbacks()]);
+    return { ok: true };
+  }
+
+  async function deleteFeedback(id, imageUrl = '') {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
+    const { error } = await sb.from('customer_feedbacks').delete().eq('id', id);
+    if (error) return { ok: false, message: error.message };
+    if (imageUrl) await removeStorageFilesBestEffort([imageUrl]);
+    await Promise.all([refreshPublicData(), fetchAdminFeedbacks()]);
+    return { ok: true };
+  }
+
   async function deleteListing(id) {
     if (!sb || !id) return { ok: false, message: 'Không thể xóa tin.' };
+    const target = state.adminListings.find((x) => x.id === id)
+      || state.myListings.find((x) => x.id === id)
+      || state.listings.find((x) => x.id === id);
+    const mediaToClean = target
+      ? [...(Array.isArray(target.images) ? target.images : []), target.video_url].filter(Boolean)
+      : [];
     const { error } = await sb.from('listings').delete().eq('id', id);
     if (error) return { ok: false, message: error.message };
+    await removeStorageFilesBestEffort(mediaToClean);
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true };
   }
@@ -738,6 +838,39 @@
     return state.listings.filter((l) => l.species_id === speciesId && l.status === 'APPROVED').length;
   }
 
+  function setCloneDraft(listing) {
+    if (!listing) { state.cloneDraft = null; return; }
+    state.cloneDraft = {
+      item_type: listing.item_type || 'BIRD',
+      species_id: listing.species_id || null,
+      accessory_category_id: listing.accessory_category_id || null,
+      title: `${listing.title || ''} (Bản sao)`.trim(),
+      description: listing.description || '',
+      price: listing.price ?? '',
+      price_negotiable: Boolean(listing.price_negotiable),
+      age_group: listing.age_group || 'ADULT',
+      gender: listing.gender || 'UNKNOWN',
+      bird_traits: listing.bird_traits || '',
+      stock_qty: listing.stock_qty ?? 1,
+      province: listing.province || 'Hà Nội',
+      district: listing.district || '',
+      ward: listing.ward || '',
+      contact_phone: listing.contact_phone || '',
+      contact_zalo: listing.contact_zalo || '',
+      seller_type: listing.seller_type || 'SHOP',
+      status: 'APPROVED',
+      is_pinned: false,
+      images: [],
+      video_url: ''
+    };
+  }
+
+  function consumeCloneDraft() {
+    const d = state.cloneDraft;
+    state.cloneDraft = null;
+    return d;
+  }
+
   window.CCMBStore = {
     getState: () => state,
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -751,9 +884,12 @@
     pushRecent,
     getRecentListings,
     countBySpecies,
+    setCloneDraft,
+    consumeCloneDraft,
     signIn, signUp, signOut, updateProfile,
-    uploadListingImage, uploadListingVideo,
+    uploadListingImage, uploadListingVideo, uploadFeedbackImage,
     saveListing, patchListing, deleteListing, incrementView,
+    fetchAdminFeedbacks, saveFeedback, deleteFeedback,
     toggleFavorite,
     saveSearch, toggleSavedSearch, deleteSavedSearch,
     markNotificationRead,

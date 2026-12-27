@@ -80,10 +80,11 @@
     }
 
     const isEdit = Boolean(editListing && editListing.id);
+    const isClone = Boolean(editListing && !editListing.id);
     const provinces = getProvinces(st.locations);
     const initProv = editListing?.province || st.user.province || st.selectedProvince || 'Hà Nội';
     const initType = editListing?.item_type || 'BIRD';
-    const existingImages = Array.isArray(editListing?.images) ? [...editListing.images] : [];
+    const existingImages = (!isClone && Array.isArray(editListing?.images)) ? [...editListing.images] : [];
     // item: { url?, blob?, preview }
     let mediaItems = existingImages.map((u) => ({ url: u, preview: u }));
 
@@ -92,12 +93,14 @@
         <div class="container" style="max-width:820px;">
           <div class="section-head">
             <div>
-              <h2>${isEdit ? `Chỉnh sửa tin ${esc(editListing.code || '')}` : 'Đăng tin mới'}</h2>
-              <p>${isAdmin
-                ? 'Tài khoản Admin: tin được gắn nhãn <strong>Shop chính chủ</strong> và có thể tự đăng ngay.'
-                : st.settings.posting.require_admin_approval
-                  ? 'Tin thành viên sẽ được gửi tới Admin kiểm duyệt trước khi hiển thị công khai.'
-                  : 'Tin sẽ được đăng công khai ngay sau khi hoàn tất.'}</p>
+              <h2>${isEdit ? `Chỉnh sửa tin ${esc(editListing.code || '')}` : isClone ? 'Nhân bản tin đăng (chưa lưu)' : 'Đăng tin mới'}</h2>
+              <p>${isClone
+                ? 'Đã điền sẵn thông tin từ tin gốc (ảnh/video để trống để bạn tải mới). Bấm <strong>Đăng tin ngay</strong> khi kiểm tra xong.'
+                : isAdmin
+                  ? 'Tài khoản Admin: tin được gắn nhãn <strong>Shop chính chủ</strong> và có thể tự đăng ngay.'
+                  : st.settings.posting.require_admin_approval
+                    ? 'Tin thành viên sẽ được gửi tới Admin kiểm duyệt trước khi hiển thị công khai.'
+                    : 'Tin sẽ được đăng công khai ngay sau khi hoàn tất.'}</p>
             </div>
             <a href="${isEdit ? `#/tin/${esc(editListing.id)}` : '#/'}" class="btn btn-outline btn-sm">Quay lại</a>
           </div>

@@ -692,6 +692,67 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .recent-mini-body strong { display: block; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recent-mini-body span { font-size: 0.82rem; font-weight: 800; color: var(--price); }
 
+/* ---------- Policy Box (Detail) ---------- */
+.policy-box {
+  background: var(--primary-soft);
+  border: 1px solid #cce0d4;
+  border-radius: var(--radius);
+  padding: 13px 15px;
+}
+.policy-box h4 {
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  color: var(--primary);
+  display: flex; align-items: center; gap: 6px;
+}
+.policy-box ul {
+  margin: 0; padding-left: 18px;
+  font-size: 0.82rem; color: var(--text);
+  line-height: 1.55;
+}
+.policy-box li + li { margin-top: 3px; }
+
+/* ---------- Delivery Feedbacks Strip ---------- */
+.feedback-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.fb-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition: transform 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.fb-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+.fb-img-wrap { width: 100%; aspect-ratio: 4 / 3; background: #edf2ee; overflow: hidden; }
+.fb-img-wrap img { width: 100%; height: 100%; object-fit: cover; }
+.fb-body { padding: 9px 11px; }
+.fb-body p { margin: 0 0 3px; font-size: 0.82rem; font-weight: 600; color: var(--text); }
+.fb-body small { font-size: 0.74rem; }
+
+/* ---------- Zalo Bird Finder Form ---------- */
+.finder-box {
+  background: linear-gradient(135deg, #f0f7ff 0%, #f4faf6 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-card);
+}
+.finder-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: #e0eeff; color: var(--zalo);
+  font-size: 0.72rem; font-weight: 700;
+  padding: 3px 9px; border-radius: var(--radius-pill);
+  margin-bottom: 6px;
+}
+.finder-head h2 { margin: 0 0 4px; font-size: 1.2rem; color: var(--text); }
+.finder-head p { margin: 0 0 14px; font-size: 0.88rem; color: var(--text-muted); }
+.finder-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
 /* ---------- Badges ---------- */
 .badge {
   display: inline-flex; align-items: center; gap: 4px;
@@ -1033,7 +1094,7 @@ tr:last-child td { border-bottom: none; }
   .detail-layout, .two-col { grid-template-columns: 1fr; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-grid-3 { grid-template-columns: 1fr; }
-  .listing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .listing-grid, .feedback-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trust-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero-banner-actions { width: 100%; flex-direction: row; flex-wrap: wrap; }
   .hero-banner-actions .btn { flex: 1; min-width: 160px; }

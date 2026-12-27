@@ -34,6 +34,16 @@ window.CCMB_DEFAULTS = {
     auto_publish_shop: true,
     allow_anonymous_comments: true
   },
+  shipping_policy: {
+    title: 'Chính sách giao dịch & gửi xe Miền Bắc',
+    items: [
+      'Quay clip chim thực tế rõ nét trước khi khách chốt đơn.',
+      'Đặt cọc để giữ chim (hệ thống chuyển nhãn Đã cọc để tránh trùng đơn).',
+      'Đóng lồng thoáng khí, chuẩn bị sẵn nước & thức ăn khi gửi xe khách Miền Bắc.',
+      'Khách kiểm tra tình trạng chim ngay khi nhận hàng từ nhà xe.',
+      'Mọi giao dịch chốt duy nhất qua Zalo / Hotline Ms Phượng: 0985290542.'
+    ]
+  },
   // Danh mục mặc định chỉ dùng hiển thị khung lọc khi chưa kết nối Supabase.
   // KHÔNG chứa bất kỳ bài bán giả, sao giả hay số lượng giả nào.
   species: [

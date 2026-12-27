@@ -10,9 +10,10 @@ Website mua bán & giao lưu chim cảnh và phụ kiện tại Hà Nội & Mi�
 - Backend & DB: Supabase (Auth, PostgreSQL, RLS, Storage bucket `listings`) + Vercel Serverless API (`/api/public-config`, `/api/admin`).
 
 ## Cấu trúc thư mục
-- `index.html`, `styles.css`, `robots.txt`, `sitemap.xml`
+- `index.html`, `styles.css`, `robots.txt`, `sitemap.xml`, `vercel.json` (rewrite `/share` → `/api/share`)
 - `assets/og-cover.svg`, `assets/og-cover.png` (ảnh chia sẻ 1200×630 cho Zalo/FB)
 - `api/public-config.js` — trả `SUPABASE_URL` & `SUPABASE_ANON_KEY` (tuyệt đối không trả `service_role`)
+- `api/share.js` — OG share card động từng con chim (`/share?id=...`, chỉ đọc `APPROVED`/`RESERVED`/`SOLD`)
 - `api/admin.js` — quản trị user & thông báo toàn web (xác minh JWT + `role = 'ADMIN' && !is_banned`)
 - `js/icons.js` — hệ thống SVG icon `window.CCMB_ICONS`
 - `js/config.js` — cấu hình thương hiệu, liên hệ Ms Phượng `0985290542`, danh mục mặc định
@@ -27,11 +28,13 @@ Website mua bán & giao lưu chim cảnh và phụ kiện tại Hà Nội & Mi�
 - `supabase/schema_chimcanhmienbac.sql` — schema chính (đã gồm `RESERVED` và grants)
 - `supabase/seed_chimcanhmienbac.sql` — dữ liệu loài/phụ kiện/khu vực (không tạo tin giả)
 - `supabase/migration_anonymous_comments.sql` — migration bình luận ẩn danh bảo mật (`get_listing_comments`, `post_comment`)
+- `supabase/migration_zalo_conversion.sql` — migration bảng `customer_feedbacks` (Khách đã nhận chim) & `site_settings.shipping_policy`
 
 ## Tính năng cốt lõi
 - Trạng thái tin: `PENDING`, `APPROVED`, `RESERVED` (Đã cọc / Đang giữ), `SOLD`, `REJECTED`, `HIDDEN`.
+- Chốt đơn Zalo: link `/share?id=...` hiện ảnh thật từng con chim, form "Đặt tìm chim theo yêu cầu" gửi thẳng Zalo, hộp chính sách gửi xe Miền Bắc, mục "Khách đã nhận chim" (chỉ hiện khi có ảnh thật).
 - Bình luận ẩn danh: hỗ trợ cả thành viên lẫn khách chưa đăng nhập; che hoàn toàn `user_id`/tên/email/avatar phía PostgreSQL RPC, honeypot + cooldown 20s, công tắc `allow_anonymous_comments`.
-- Admin: `#/admin` + nút `Sửa trực tiếp` (ghim, đã cọc, đã bán, ẩn/hiện, xóa, sửa loài/banner/liên hệ).
+- Admin: `#/admin` (thêm tab `Feedback`, nút `Nhân bản` tin, tự dọn file Storage của tin/feedback khi xóa) + nút `Sửa trực tiếp`.
 
 ## Quy tắc bảo mật
 - Không commit `.env`, `SUPABASE_SERVICE_ROLE_KEY`, hay `sb_secret_`.

@@ -194,7 +194,7 @@
   function buildInquiryMessage(l) {
     const st = S.getState();
     const contactName = st.settings.contact.contact_name || 'Ms Phượng';
-    const url = `${location.origin}${location.pathname}#/tin/${l.id}`;
+    const url = `${location.origin}/share?id=${encodeURIComponent(l.id)}`;
     return `Chào ${contactName}, mình quan tâm tin [${l.code || l.id.slice(0, 6)}] - ${l.title} (${S.formatVND(l.price, l.price_negotiable)}) - Link: ${url}`;
   }
 
@@ -499,6 +499,7 @@
             ${isAdminEdit ? `
               <div class="admin-inline-bar">
                 <button type="button" class="btn btn-sm btn-outline" data-adm-edit="${esc(l.id)}">${ic('edit', 13)} Sửa</button>
+                <button type="button" class="btn btn-sm btn-outline" data-adm-clone="${esc(l.id)}">${ic('copy', 13)} Nhân bản</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${ic('pin', 13)} ${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-reserve="${esc(l.id)}" data-status="${esc(l.status)}">${l.status === 'RESERVED' ? 'Hủy cọc' : 'Đã cọc'}</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-sold="${esc(l.id)}" data-status="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
@@ -635,12 +636,16 @@
             : 'Bạn là Admin? Hãy đăng tin Shop chính chủ đầu tiên để khách bắt đầu xem chim.'}</p>
           <div class="flex-gap mt-2" style="justify-content:center;">
             ${st.listings.length ? `<button type="button" class="btn btn-outline" id="empty-clear-filter">Xóa bộ lọc</button>` : ''}
+            <button type="button" class="btn btn-zalo" id="empty-find-zalo-btn">${ic('zalo', 16)} Chưa thấy con ưng ý? Nhắn ${esc(st.settings.contact.contact_name || 'Ms Phượng')} tìm giúp</button>
             <a href="#/dang-tin" class="btn btn-primary">${ic('plus', 16)} Đăng tin ngay</a>
           </div>
         </div>
         ${renderRecentSection()}
       `;
       document.getElementById('empty-clear-filter')?.addEventListener('click', resetFeedFilters);
+      document.getElementById('empty-find-zalo-btn')?.addEventListener('click', () => {
+        document.getElementById('bird-finder-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
 
@@ -691,6 +696,131 @@
     feed.seller_type = ''; feed.onlyAvailable = false; feed.hasVideo = false; feed.sort = 'newest';
     document.getElementById('header-search-input').value = '';
     renderHome();
+  }
+
+  function renderDeliveryFeedbacksSection() {
+    const st = S.getState();
+    if (!st.feedbacksReady || !Array.isArray(st.feedbacks) || !st.feedbacks.length) return '';
+    return `
+      <section class="feedback-strip-section mt-4" id="customer-feedbacks-section">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <h2 style="font-size:1.18rem;">Khách đã nhận chim (${st.feedbacks.length})</h2>
+            <p>Hình ảnh giao chim thực tế tới tay anh em Miền Bắc</p>
+          </div>
+        </div>
+        <div class="feedback-grid">
+          ${st.feedbacks.map((fb, idx) => `
+            <article class="fb-card" data-fb-idx="${idx}" tabindex="0" role="button" aria-label="Xem ảnh feedback ${esc(fb.species_name || fb.caption || '')}">
+              <div class="fb-img-wrap">
+                <img src="${esc(fb.image_url)}" alt="${esc(fb.caption || fb.species_name || 'Khách đã nhận chim')}" loading="lazy" decoding="async" />
+              </div>
+              ${(fb.caption || fb.species_name || fb.customer_area) ? `
+                <div class="fb-body">
+                  ${fb.caption ? `<p>${esc(fb.caption)}</p>` : ''}
+                  <small class="text-muted">${esc([fb.species_name, fb.customer_area, fb.delivered_at ? new Date(fb.delivered_at).toLocaleDateString('vi-VN') : ''].filter(Boolean).join(' • '))}</small>
+                </div>
+              ` : ''}
+            </article>
+          `).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderBirdFinderSection() {
+    const st = S.getState();
+    const c = st.settings.contact || {};
+    const contactName = c.contact_name || 'Ms Phượng';
+    const hotline = String(c.hotline || '0985290542').trim();
+    const speciesOpts = st.species.filter((s) => s.is_active !== false);
+    const provinces = [...new Set(st.locations.map((l) => l.province).filter(Boolean))];
+    return `
+      <section class="finder-section mt-4" id="bird-finder-section">
+        <div class="finder-box">
+          <div class="finder-head">
+            <div>
+              <span class="finder-pill">${ic('zalo', 13)} Không cần đăng nhập</span>
+              <h2>Đặt tìm chim theo yêu cầu</h2>
+              <p>Chưa thấy con ưng ý? Để lại nhu cầu để <strong>${esc(contactName)}</strong> lọc &amp; gửi clip thực tế qua Zalo cho bạn.</p>
+            </div>
+          </div>
+          <form id="bird-finder-form" class="finder-form">
+            <div class="form-grid-3">
+              <div class="field">
+                <label for="bf-species">Loài chim muốn tìm</label>
+                <input class="input" id="bf-species" list="bf-species-list" placeholder="VD: Chào Mào, Cu Gáy..." required />
+                <datalist id="bf-species-list">
+                  ${speciesOpts.map((s) => `<option value="${esc(s.name)}"></option>`).join('')}
+                </datalist>
+              </div>
+              <div class="field">
+                <label for="bf-budget">Tầm giá</label>
+                <select class="select" id="bf-budget">
+                  <option value="Dưới 500k">Dưới 500k</option>
+                  <option value="500k – 1 triệu" selected>500k – 1 triệu</option>
+                  <option value="1 – 2 triệu">1 – 2 triệu</option>
+                  <option value="2 – 5 triệu">2 – 5 triệu</option>
+                  <option value="Trên 5 triệu">Trên 5 triệu</option>
+                  <option value="Thương lượng theo con đẹp">Thương lượng theo con đẹp</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="bf-area">Khu vực nhận chim</label>
+                <input class="input" id="bf-area" list="bf-area-list" value="${esc(st.selectedProvince && st.selectedProvince !== 'Tất cả' ? st.selectedProvince : 'Hà Nội')}" placeholder="VD: Hà Nội, Hải Phòng..." />
+                <datalist id="bf-area-list">
+                  ${provinces.map((p) => `<option value="${esc(p)}"></option>`).join('')}
+                </datalist>
+              </div>
+            </div>
+            <div class="field mt-2">
+              <label for="bf-note">Ghi chú yêu cầu (tuỳ chọn)</label>
+              <input class="input" id="bf-note" maxlength="240" placeholder="VD: Thuần, mộc dở, bao trống, cần clip hót..." />
+            </div>
+            <div class="finder-actions mt-3">
+              <button type="submit" class="btn btn-zalo btn-lg">${ic('zalo', 18)} Gửi yêu cầu qua Zalo</button>
+              ${hotline ? `<a class="btn btn-outline btn-lg" href="tel:${esc(hotline.replace(/\s+/g, ''))}">${ic('phone', 16)} Gọi ${esc(hotline)}</a>` : ''}
+            </div>
+          </form>
+        </div>
+      </section>
+    `;
+  }
+
+  function wireHomeExtras() {
+    const st = S.getState();
+    const fbWrap = document.getElementById('customer-feedbacks-section');
+    if (fbWrap && Array.isArray(st.feedbacks) && st.feedbacks.length) {
+      const fbImgs = st.feedbacks.map((x) => x.image_url).filter(Boolean);
+      fbWrap.querySelectorAll('[data-fb-idx]').forEach((card) => {
+        const open = () => openLightbox(fbImgs, Number(card.getAttribute('data-fb-idx')) || 0);
+        card.addEventListener('click', open);
+        card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+      });
+    }
+
+    document.getElementById('bird-finder-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sp = document.getElementById('bf-species').value.trim();
+      const budget = document.getElementById('bf-budget').value;
+      const area = document.getElementById('bf-area').value.trim() || 'Miền Bắc';
+      const note = document.getElementById('bf-note').value.trim();
+      if (!sp) return showToast('Vui lòng nhập hoặc chọn loài chim muốn tìm.', 'error');
+
+      const c = S.getState().settings.contact || {};
+      const contactName = c.contact_name || 'Ms Phượng';
+      const zaloHref = window.CCMBSocial?.safeUrl(c.zalo_url || c.hotline || '0985290542') || 'https://zalo.me/0985290542';
+      const msg = [
+        `Chào ${contactName}, mình muốn đặt tìm chim:`,
+        `- Loài: ${sp}`,
+        `- Tầm giá: ${budget}`,
+        `- Khu vực: ${area}`,
+        note ? `- Yêu cầu: ${note}` : ''
+      ].filter(Boolean).join('\n');
+
+      await copyText(msg, `Đã sao chép yêu cầu — mở Zalo ${contactName} để dán gửi!`);
+      window.open(zaloHref, '_blank', 'noopener,noreferrer');
+    });
   }
 
   // ---------- View 1: Home ----------
@@ -848,11 +978,14 @@
           </div>
 
           <div id="feed-results-wrap"></div>
+          ${renderDeliveryFeedbacksSection()}
+          ${renderBirdFinderSection()}
         </div>
       </section>
     `;
 
     updateFeedListOnly();
+    wireHomeExtras();
     wireScrollRail(document.getElementById('filter-chips-rail'));
     wireScrollRail(document.getElementById('primary-sp-rail'));
     wireScrollRail(document.getElementById('more-sp-rail'));
@@ -1091,6 +1224,20 @@
                 ${canEdit ? `<button type="button" class="btn btn-secondary" id="dt-export-card-btn">${ic('camera', 16)} Xuất ảnh đăng Zalo / Facebook</button>` : ''}
                 ${canEdit ? `<a href="#/sua-tin/${esc(l.id)}" class="btn btn-accent">${ic('edit', 15)} Chỉnh sửa tin đăng</a>` : ''}
               </div>
+
+              ${(() => {
+                const pol = st.settings.shipping_policy || window.CCMB_DEFAULTS?.shipping_policy || {};
+                const items = Array.isArray(pol.items) ? pol.items.filter(Boolean) : [];
+                if (!items.length) return '';
+                return `
+                  <div class="policy-box mt-3">
+                    <h4>${ic('truck', 15)} ${esc(pol.title || 'Chính sách giao dịch & gửi xe Miền Bắc')}</h4>
+                    <ul>
+                      ${items.map((it) => `<li>${esc(it)}</li>`).join('')}
+                    </ul>
+                  </div>
+                `;
+              })()}
             </div>
           </div>
 
@@ -1430,7 +1577,7 @@
     if (adminLoadPromise) return adminLoadPromise;
     adminLoadPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'js/features/admin-panel.js?v=20261228-ccmb11';
+      s.src = 'js/features/admin-panel.js?v=20261228-ccmb12';
       s.onload = () => resolve(window.CCMBAdmin);
       s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
       document.head.appendChild(s);
@@ -1450,7 +1597,7 @@
     if (path === '/' || path === '') return renderHome();
     if (path === '/phu-kien') return renderAccessories();
     if (path.startsWith('/tin/')) return renderDetail(path.replace('/tin/', ''));
-    if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal });
+    if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal, editListing: S.consumeCloneDraft() });
     if (path.startsWith('/sua-tin/')) {
       const id = path.replace('/sua-tin/', '');
       const st = S.getState();
