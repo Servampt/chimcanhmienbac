@@ -58,18 +58,34 @@
     }, 3000);
   }
 
+  // Safari can scroll the document behind a sheet. Restore once, after the last overlay.
+  let lockedY = null;
+  function syncOverlayLock() {
+    const open = modalBackdrop.classList.contains('open') || lightboxBackdrop.classList.contains('open');
+    if (open === (lockedY !== null)) return;
+    const y = open ? Math.max(0, window.scrollY) : lockedY;
+    lockedY = open ? y : null;
+    if (open) document.body.style.setProperty('--locked-top', `-${y}px`);
+    document.documentElement.classList.toggle('no-scroll', open);
+    document.body.classList.toggle('no-scroll', open);
+    if (!open) {
+      document.body.style.removeProperty('--locked-top');
+      window.scrollTo({ top: y, behavior: 'instant' });
+    }
+  }
+
   function openModal(html, extraClass = '') {
     closePalette();
     modalBox.className = extraClass ? `modal ${extraClass}` : 'modal';
     modalBox.innerHTML = html;
     modalBackdrop.classList.add('open');
-    document.body.classList.add('no-scroll');
+    syncOverlayLock();
     modalBox.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
   }
 
   function closeModal() {
     modalBackdrop.classList.remove('open');
-    if (!lightboxBackdrop.classList.contains('open')) document.body.classList.remove('no-scroll');
+    syncOverlayLock();
     setTimeout(() => {
       if (!modalBackdrop.classList.contains('open')) {
         modalBox.innerHTML = '';
@@ -112,7 +128,7 @@
     updateLightboxView();
     lightboxBackdrop.setAttribute('aria-hidden','false');
     lightboxBackdrop.classList.add('open');
-    document.body.classList.add('no-scroll');
+    syncOverlayLock();
   }
   function stepLightbox(delta) {
     if (lbImages.length < 2) return;
@@ -122,7 +138,7 @@
   function closeLightbox() {
     lightboxBackdrop.setAttribute('aria-hidden','true');
     lightboxBackdrop.classList.remove('open');
-    if (!modalBackdrop.classList.contains('open')) document.body.classList.remove('no-scroll');
+    syncOverlayLock();
   }
 
   modalBackdrop.addEventListener('click', (e) => { if (e.target === modalBackdrop) closeModal(); });
@@ -514,7 +530,7 @@
     if (adminLoadPromise) return adminLoadPromise;
     adminLoadPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'js/features/admin-panel.js?v=20261228-ccmb14';
+      s.src = 'js/features/admin-panel.js?v=20261228-ccmb15';
       s.onload = () => resolve(window.CCMBAdmin);
       s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
       document.head.appendChild(s);

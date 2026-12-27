@@ -10,7 +10,8 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `index.html`: khung tĩnh, metadata, JSON-LD, header/footer, modal, lightbox, điều hướng mobile.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- Giữ `og-cover.png`, favicon SVG và Be Vietnam Pro. Cache version: `20261228-ccmb14`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512, không cache bằng service worker.
+- Giữ `og-cover.png`, favicon SVG và Be Vietnam Pro. Cache version: `20261228-ccmb15`.
 - Nạp script `defer` theo thứ tự trong HTML; không import ESM hoặc framework ở client.
 - `js/icons.js`, `js/config.js`: biểu tượng SVG, nhãn, cấu hình mặc định và danh mục dự phòng.
 - `js/supabase-client.js`: Supabase JS v2, cấu hình công khai từ meta, local hoặc API.
