@@ -44,6 +44,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `migration_anonymous_comments.sql`: dùng `get_listing_comments`/`post_comment`, không lộ danh tính.
 - `migration_zalo_conversion.sql`: `shipping_policy`, `customer_feedbacks`; không ảnh thì ẩn section.
 - `migration_final_polish.sql`: `comments_locked`, rate limit, `track_listing_contact` và `contact_clicks`.
+- `migration_trigger_hardening.sql`: vá 2 trigger `protect_profile_fields`/`enforce_listing_rules` sang `security invoker` và khóa `admin_note` (không chạy lại nguyên `schema_chimcanhmienbac.sql` trên production).
 - Xóa tin/feedback dọn media Storage; nhân bản không dùng chung file ảnh gốc.
 - Escape dữ liệu động, không commit `.env*`, token, service role hoặc dữ liệu kiểm thử.
 
