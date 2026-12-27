@@ -1,43 +1,52 @@
-# chimcanhmienbac — Project Context
+# chimcanhmienbac · V2 Flagship
 
-Website mua bán & giao lưu chim cảnh và phụ kiện tại Hà Nội & Miền Bắc (**Chim Cảnh Miền Bắc**).
-- **Live URL:** `https://chimcanhmienbac.vercel.app`
-- **GitHub:** `https://github.com/Servampt/chimcanhmienbac` (`main`)
-- **Liên hệ chính thức:** Ms Phượng — Zalo / Hotline `0985290542` (`https://zalo.me/0985290542`)
+Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: https://chimcanhmienbac.vercel.app
+- Repo: https://github.com/Servampt/chimcanhmienbac · `main`, Vercel, không build step.
+- Liên hệ duy nhất: Ms Phượng · 0985290542 · https://zalo.me/0985290542 · tel:0985290542.
+- Đọc `site_settings.contact`; giá trị trống hoặc không khớp dùng thông tin chính thức trong `js/config.js`.
+- Chỉ giao dịch chim nuôi sinh sản hợp pháp. Không tạo tin, đánh giá, doanh số hay feedback giả.
 
-## Stack
-- Frontend thuần: HTML + CSS + JavaScript (`defer`, không build tool), icon SVG inline (`js/icons.js`).
-- Backend & DB: Supabase (Auth, PostgreSQL, RLS, Storage bucket `listings`) + Vercel Serverless API (`/api/public-config`, `/api/admin`).
+## Frontend · HTML/CSS/JS thuần
+- `index.html`: khung tĩnh, metadata, JSON-LD, header/footer, modal, lightbox, điều hướng mobile.
+- `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`.
+- `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
+- Giữ `og-cover.png`, favicon SVG và Be Vietnam Pro. Cache version: `20261228-ccmb14`.
+- Nạp script `defer` theo thứ tự trong HTML; không import ESM hoặc framework ở client.
+- `js/icons.js`, `js/config.js`: biểu tượng SVG, nhãn, cấu hình mặc định và danh mục dự phòng.
+- `js/supabase-client.js`: Supabase JS v2, cấu hình công khai từ meta, local hoặc API.
+- `js/store.js`: state, Auth, CRUD, Storage, watermark, RPC, yêu thích, lịch sử và cache quản trị.
+- `js/app.js`: khởi tạo, hash router, guard, modal, lightbox, toast, tìm kiếm IME và phím `/`.
+- Các factory `window.CCMB_*` nhận dependency từ shell; không dùng biến ngầm giữa các view.
 
-## Cấu trúc thư mục
-- `index.html`, `styles.css`, `robots.txt`, `sitemap.xml`, `vercel.json` (rewrite `/share` → `/api/share`, `/sitemap.xml` → `/api/sitemap`)
-- `assets/og-cover.svg`, `assets/og-cover.png` (ảnh chia sẻ 1200×630 cho Zalo/FB)
-- `api/public-config.js` — trả `SUPABASE_URL` & `SUPABASE_ANON_KEY` (tuyệt đối không trả `service_role`)
-- `api/share.js` — OG share card động từng con chim (`/share?id=...`, chỉ đọc `APPROVED`/`RESERVED`/`SOLD`)
-- `api/sitemap.js` — sitemap XML động cho Google Search (tối đa 500 tin `APPROVED`/`RESERVED` + fallback tĩnh)
-- `api/admin.js` — quản trị user & thông báo toàn web (xác minh JWT + `role = 'ADMIN' && !is_banned`)
-- `js/icons.js` — hệ thống SVG icon `window.CCMB_ICONS`
-- `js/config.js` — cấu hình thương hiệu, liên hệ Ms Phượng `0985290542`, danh mục mặc định
-- `js/supabase-client.js` — tự đọc public config từ meta/localStorage/`/api/public-config`
-- `js/store.js` — state, auth, RLS fallback, upload ảnh/video, comments RPC, recently viewed
-- `js/app.js` — hash router, header/mobile nav, lọc nhanh, gallery/lightbox, bình luận ẩn danh, sticky mobile buy bar
-- `js/features/listing.js` — đăng/sửa tin (tối đa 10 ảnh nén JPEG, tải video ≤ 45MB + mẹo YouTube/TikTok, tự thêm loài/danh mục)
-- `js/features/social.js` — Hero banner, Trust strip, floating Zalo widget, Yêu thích, Thông báo, Liên hệ
-- `js/features/share-card.js` — xuất ảnh PNG vuông `1080×1080` đăng Zalo/FB
-- `js/features/inline-edit.js` — chế độ Admin **Chỉnh sửa trực tiếp** trên trang chủ/thẻ tin
-- `js/features/admin-panel.js` — lazy-loaded khi mở `#/admin` (8 tab + kiểm duyệt bình luận ẩn danh)
-- `supabase/schema_chimcanhmienbac.sql` — schema chính (đã gồm `RESERVED` và grants)
-- `supabase/seed_chimcanhmienbac.sql` — dữ liệu loài/phụ kiện/khu vực (không tạo tin giả)
-- `supabase/migration_anonymous_comments.sql` — migration bình luận ẩn danh bảo mật (`get_listing_comments`, `post_comment`)
-- `supabase/migration_zalo_conversion.sql` — migration bảng `customer_feedbacks` (Khách đã nhận chim) & `site_settings.shipping_policy`
-- `supabase/migration_final_polish.sql` — cột `comments_locked`, `contact_clicks`, rate-limit bình luận ẩn danh & RPC `track_listing_contact`
+## View và tính năng
+- `js/views/home.js` · `#/`: hero, hỗ trợ Zalo, tin nổi bật, loài, đã xem, feedback và đặt tìm chim.
+- `js/views/feed.js`: lọc, chip, sắp xếp, lưới/danh sách, 20 tin/trang; ≤640px dùng bottom sheet.
+- `js/views/detail.js` · `#/tin/:id`: gallery ảnh/video, thông số, chính sách, bình luận, mua nhanh.
+- `js/views/pages.js`: phụ kiện, kinh nghiệm, hồ sơ, yêu thích, thông báo và liên hệ.
+- `js/features/cards.js`: thẻ tin dùng chung, ảnh, xem video nhanh và lời nhắn kèm link.
+- `js/features/compare.js`: tối đa ba ID công khai trong `ccmb_compare_ids`; luôn đọc lại dữ liệu thật.
+- `js/features/share-card.js`: Canvas PNG vuông, story, tối giản; cảnh báo khi ảnh không hỗ trợ CORS.
+- `js/features/social.js`: menu liên hệ và Zalo nổi. Mobile thay bottom nav bằng thanh mua ở chi tiết.
+- `js/features/listing.js`: đăng/sửa, tối đa 10 ảnh WebP/JPEG, watermark, video ≤45 MB hoặc URL.
+- `js/features/inline-edit.js`: sửa nhanh banner, loài, quản lý trạng thái và nhân bản tin.
+- `js/features/admin-panel.js`: chỉ lazy-load sau khi xác thực ADMIN ở `#/admin`.
+- Trạng thái: PENDING, APPROVED, RESERVED (Đã cọc), SOLD, REJECTED, HIDDEN.
 
-## Tính năng cốt lõi
-- Trạng thái tin: `PENDING`, `APPROVED`, `RESERVED` (Đã cọc / Đang giữ), `SOLD`, `REJECTED`, `HIDDEN`.
-- Chốt đơn & SEO: link `/share?id=...` kèm `Product` JSON-LD + `LocalBusiness` JSON-LD trong `index.html`, upload ảnh tự nén **WebP** (fallback JPEG) + watermark tùy chọn, phân trang "Xem thêm 20 tin", fallback ảnh lỗi + fade-in, chip cam kết dưới giá, chuyên mục `#/kinh-nghiem`.
-- Admin: `#/admin` (thêm tab `Feedback`, cột `Lượt bấm LH`, `Khóa BL`, `Ghi chú` nội bộ `admin_note`, nút `Nhân bản` tin, tự dọn file Storage khi xóa) + nút `Sửa trực tiếp`.
+## Backend và an toàn
+- `vercel.json`: rewrite `/share?id=…` và `/sitemap.xml`; không thay đổi API khi sửa giao diện.
+- `api/share.js`, `api/sitemap.js`: OG và sitemap động cho tin công khai.
+- `api/public-config.js`: chỉ URL và khóa công khai. `api/admin.js`: kiểm tra JWT, ADMIN và cờ khóa.
+- Đăng nhập để đăng/sửa tin, mở hồ sơ, yêu thích, thông báo; chỉ chủ tin hoặc ADMIN được sửa.
+- Auth kiểm tra `getUser`, đối chiếu `profiles`, xóa cache riêng khi đổi phiên. RLS là lớp bảo vệ DB.
+- `supabase/schema_chimcanhmienbac.sql` và `seed_chimcanhmienbac.sql`: dùng cho project mới.
+- Không chạy lại schema gốc trên production. V2 không yêu cầu migration mới.
+- `migration_anonymous_comments.sql`: dùng `get_listing_comments`/`post_comment`, không lộ danh tính.
+- `migration_zalo_conversion.sql`: `shipping_policy`, `customer_feedbacks`; không ảnh thì ẩn section.
+- `migration_final_polish.sql`: `comments_locked`, rate limit, `track_listing_contact` và `contact_clicks`.
+- Xóa tin/feedback dọn media Storage; nhân bản không dùng chung file ảnh gốc.
+- Escape dữ liệu động, không commit `.env*`, token, service role hoặc dữ liệu kiểm thử.
 
-## Quy tắc bảo mật
-- Không commit `.env`, `SUPABASE_SERVICE_ROLE_KEY`, hay `sb_secret_`.
-- Không bịa tin bán, đánh giá hay link mạng xã hội giả.
-- Chỉ giữ số liên hệ chính thức `0985290542` (Ms Phượng).
+## Kiểm tra trước phát hành
+- `node --check` mọi JS, parse JSON, kiểm tra staged diff, không đưa file test tạm vào repo.
+- Chrome 1440×900, 1280×720, 390×844, 360×740: tìm kiếm, lọc, so sánh, gallery, Zalo và auth.
+- Không tạo giao dịch, bình luận hay lượt liên hệ trên dữ liệu thật trong kiểm thử tự động.

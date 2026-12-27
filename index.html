@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>chimcanhmienbac — Chim Cảnh Miền Bắc | Mua bán Chim cảnh &amp; Phụ kiện</title>
   <meta name="description" content="Chợ mua bán & giao lưu chim cảnh, lồng chim, cám và phụ kiện uy tín tại Hà Nội và Miền Bắc. Quay video thực tế, bao tật lỗi, chốt đơn Zalo Ms Phượng: 0985290542." />
-  <meta name="theme-color" content="#1a4f35" />
+  <meta name="theme-color" content="#164733" />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="vi_VN" />
   <meta property="og:title" content="chimcanhmienbac — Chim Cảnh Miền Bắc" />
@@ -49,16 +49,11 @@
     <div class="container header-inner">
       <div class="header-left">
         <a href="#/" class="brand" aria-label="chimcanhmienbac trang chủ">
-          <span class="brand-logo" aria-hidden="true">
-            <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="64" height="64" rx="16" fill="#1f5c3e"/>
-              <path d="M13 44c3-14 14-24 28-24 5 0 9 1.3 12 3.8l-6 5.5c1 9.5-7 19-19.5 20.2L13 44Z" fill="#eab308"/>
-              <path d="M17 41.5c3-5.5 9-9.5 16-9.5 3.8 0 6.8 1 9 2.5-2.5 5.2-8.2 9.4-16.4 9.7L17 41.5Z" fill="#facc15" opacity="0.65"/>
-              <circle cx="38.5" cy="28" r="2.7" fill="#16211b"/>
-              <path d="M49.5 25.5 57 28l-7.5 3.2Z" fill="#f97316"/>
-              <path d="M18 47.5 9.5 52l4-8.5" fill="#d99b1e"/>
-            </svg>
-          </span>
+          <span class="brand-logo" aria-hidden="true"><svg viewBox="0 0 56 56" width="44" height="44" fill="none" aria-hidden="true">
+              <path fill="#164733" d="M5 47C15 38 18 27 21 18Q24 9 31 4L30 10Q40 8 44 17L53 20L44 23C41 38 31 45 17 42L4 53L10 43Z"/>
+              <path fill="#e8b339" d="M14 39Q25 18 39 24Q32 41 14 39Z"/><path d="M12 41L34 28" stroke="#164733" stroke-width="2"/>
+              <path fill="#fff" d="M27 18Q31 21 41 18Q36 29 27 18Z"/><circle cx="36" cy="15" r="2" fill="#fff"/>
+            </svg></span>
           <span class="brand-wordmark">
             <span class="brand-text" id="brand-name-el">chimcanhmienbac</span>
             <span class="brand-sub">Chim Cảnh Miền Bắc</span>
@@ -73,7 +68,9 @@
 
       <form class="header-search" id="header-search-form" role="search">
         <svg class="ic search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="header-search-input" placeholder="Tìm chào mào, cu gáy, lồng chim..." autocomplete="off" />
+        <input type="search" id="header-search-input" aria-label="Tìm chim và phụ kiện" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions" placeholder="Tìm loài chim, phụ kiện, mã tin…" autocomplete="off" />
+        <kbd>/</kbd>
+        <div id="suggestions" role="listbox" aria-label="Gợi ý tìm kiếm" hidden></div>
       </form>
 
       <div class="header-actions">
@@ -81,7 +78,6 @@
           <svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
           <span>Sửa trực tiếp</span>
         </button>
-        <a href="#/phu-kien" class="header-link hide-md">Phụ kiện</a>
         <a href="#/yeu-thich" class="icon-btn" aria-label="Tin yêu thích" title="Yêu thích">
           <svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
           <span class="icon-badge" id="header-fav-badge" style="display:none;">0</span>
@@ -90,7 +86,6 @@
           <svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
           <span class="icon-badge danger" id="header-noti-badge" style="display:none;">0</span>
         </a>
-        <a href="#/lien-he" class="btn btn-sm btn-outline hide-md">Liên hệ</a>
         <a href="#/admin" class="btn btn-sm btn-secondary hide-sm" id="header-admin-link" style="display:none;">Admin</a>
         <button type="button" class="btn btn-sm btn-outline" id="header-auth-btn">Đăng nhập</button>
         <a href="#/dang-tin" class="btn btn-sm btn-accent">
@@ -99,6 +94,14 @@
         </a>
       </div>
     </div>
+    <nav class="market-nav" aria-label="Chuyên mục"><div class="container">
+      <a href="#/" data-nav="/">Chợ chim</a>
+      <a href="#/phu-kien" data-nav="/phu-kien">Phụ kiện</a>
+      <a href="#/kinh-nghiem" data-nav="/kinh-nghiem">Kinh nghiệm nuôi chim</a>
+      <a href="#/lien-he" data-nav="/lien-he">Liên hệ</a>
+      <button type="button" id="nav-finder" class="link-btn">Đặt tìm chim</button>
+      <a id="nav-call" href="tel:0985290542">Ms Phượng · 0985290542</a>
+    </div></nav>
   </header>
 
   <main id="app" class="site-main" tabindex="-1"></main>
@@ -108,14 +111,11 @@
       <div class="footer-grid">
         <div>
           <div class="brand mb-2">
-            <span class="brand-logo" aria-hidden="true">
-              <svg width="34" height="34" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <rect width="64" height="64" rx="16" fill="#1f5c3e"/>
-                <path d="M13 44c3-14 14-24 28-24 5 0 9 1.3 12 3.8l-6 5.5c1 9.5-7 19-19.5 20.2L13 44Z" fill="#eab308"/>
-                <circle cx="38.5" cy="28" r="2.7" fill="#16211b"/>
-                <path d="M49.5 25.5 57 28l-7.5 3.2Z" fill="#f97316"/>
-              </svg>
-            </span>
+            <span class="brand-logo" aria-hidden="true"><svg viewBox="0 0 56 56" width="44" height="44" fill="none" aria-hidden="true">
+              <path fill="#164733" d="M5 47C15 38 18 27 21 18Q24 9 31 4L30 10Q40 8 44 17L53 20L44 23C41 38 31 45 17 42L4 53L10 43Z"/>
+              <path fill="#e8b339" d="M14 39Q25 18 39 24Q32 41 14 39Z"/><path d="M12 41L34 28" stroke="#164733" stroke-width="2"/>
+              <path fill="#fff" d="M27 18Q31 21 41 18Q36 29 27 18Z"/><circle cx="36" cy="15" r="2" fill="#fff"/>
+            </svg></span>
             <span class="brand-text" id="footer-brand-name">chimcanhmienbac</span>
           </div>
           <p class="footer-desc" id="footer-brand-slogan">
@@ -216,6 +216,12 @@
   <script src="js/features/social.js?v=20261228-ccmb14" defer></script>
   <script src="js/features/share-card.js?v=20261228-ccmb14" defer></script>
   <script src="js/features/inline-edit.js?v=20261228-ccmb14" defer></script>
+  <script src="js/features/compare.js?v=20261228-ccmb14" defer></script>
+  <script src="js/features/cards.js?v=20261228-ccmb14" defer></script>
+  <script src="js/views/feed.js?v=20261228-ccmb14" defer></script>
+  <script src="js/views/home.js?v=20261228-ccmb14" defer></script>
+  <script src="js/views/detail.js?v=20261228-ccmb14" defer></script>
+  <script src="js/views/pages.js?v=20261228-ccmb14" defer></script>
   <script src="js/app.js?v=20261228-ccmb14" defer></script>
 </body>
 </html>

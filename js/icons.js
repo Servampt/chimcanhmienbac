@@ -71,8 +71,12 @@
     return `<svg${classAttr} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   }
 
-  function logoSvg(size = 34) {
-    return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#1f5c3e"/><path d="M13 44c3-14 14-24 28-24 5 0 9 1.3 12 3.8l-6 5.5c1 9.5-7 19-19.5 20.2L13 44Z" fill="#eab308"/><path d="M17 41.5c3-5.5 9-9.5 16-9.5 3.8 0 6.8 1 9 2.5-2.5 5.2-8.2 9.4-16.4 9.7L17 41.5Z" fill="#facc15" opacity="0.65"/><circle cx="38.5" cy="28" r="2.7" fill="#16211b"/><path d="M49.5 25.5 57 28l-7.5 3.2Z" fill="#f97316"/><path d="M18 47.5 9.5 52l4-8.5" fill="#d99b1e"/></svg>`;
+  function logoSvg(size = 44) {
+    return `<svg viewBox="0 0 56 56" width="${Number(size)}" height="${Number(size)}" fill="none" aria-hidden="true">
+              <path fill="#164733" d="M5 47C15 38 18 27 21 18Q24 9 31 4L30 10Q40 8 44 17L53 20L44 23C41 38 31 45 17 42L4 53L10 43Z"/>
+              <path fill="#e8b339" d="M14 39Q25 18 39 24Q32 41 14 39Z"/><path d="M12 41L34 28" stroke="#164733" stroke-width="2"/>
+              <path fill="#fff" d="M27 18Q31 21 41 18Q36 29 27 18Z"/><circle cx="36" cy="15" r="2" fill="#fff"/>
+            </svg>`;
   }
 
   window.CCMB_ICONS = { icon, logoSvg };

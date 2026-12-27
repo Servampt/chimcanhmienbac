@@ -1,0 +1,5 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240" viewBox="0 0 360 240" fill="#e7efcf" opacity=".12">
+<defs><g id="sprig"><path d="M0 0Q50-34 107-34Q63-14 0 0M13-8Q64-67 97-69Q75-41 13-8M45-22Q87-14 136 20Q78 7 45-22M10-6Q16-39 50-86Q45-41 10-6"/></g></defs>
+<path d="M360 4Q276 100 235 247M351 12Q308 53 231 81M298 93Q329 79 374 78" stroke="#e7efcf" stroke-width="2" fill="none"/>
+<use href="#sprig" transform="translate(326 42) scale(-1 1) rotate(-32)"/><use href="#sprig" transform="translate(301 90) rotate(-18)"/><use href="#sprig" transform="translate(263 160) scale(-1 1) rotate(-28)"/><use href="#sprig" transform="translate(240 218) rotate(15)"/>
+</svg>

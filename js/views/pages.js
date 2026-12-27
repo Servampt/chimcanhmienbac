@@ -1,0 +1,360 @@
+// Secondary routes share the shell, not its global state.
+window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice, renderCard, bindCardActions, openConfirmModal, openAuthModal, showToast, render }) {
+  const { getContactLinks } = window.CCMBSocial;
+  let profileTab = 'my_listings';
+  // ---------- View 2: Accessories Page ----------
+  function renderAccessories() {
+    const st = S.getState();
+    const cats = st.accessoryCategories.filter((c) => c.is_active !== false);
+    const items = st.listings.filter((l) => l.item_type === 'ACCESSORY' && (!feed.accessory_category_id || l.accessory_category_id === feed.accessory_category_id));
+    appEl.innerHTML = `
+      <section class="section fade-in">
+        <div class="container">
+          ${renderSetupNotice()}
+          <div class="section-head">
+            <div>
+              <h2>Phụ kiện &amp; Sản phẩm hỗ trợ nuôi chim</h2>
+              <p>Lồng chim, áo lồng, cám, cóng, cầu đứng, vitamin &amp; dụng cụ chăm sóc</p>
+            </div>
+            <a href="#/dang-tin" class="btn btn-accent btn-sm">${ic('plus', 15)} Đăng bán phụ kiện</a>
+          </div>
+          <div class="tabs">
+            <button class="tab-btn ${!feed.accessory_category_id ? 'active' : ''}" data-acat="">Tất cả (${st.listings.filter((l) => l.item_type === 'ACCESSORY').length})</button>
+            ${cats.map((c) => `<button class="tab-btn ${feed.accessory_category_id === c.id ? 'active' : ''}" data-acat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
+          </div>
+          ${items.length
+            ? `<div class="listing-grid">${items.map((l) => renderCard(l, 'grid')).join('')}</div>`
+            : `<div class="empty-state"><div class="emoji">${ic('cage', 30)}</div><h3>Chưa có phụ kiện nào trong mục này</h3><p>Hãy là người đầu tiên đăng bán hoặc quay lại sau nhé.</p></div>`}
+        </div>
+      </section>
+    `;
+    appEl.querySelectorAll('[data-acat]').forEach((b) => b.addEventListener('click', () => {
+      feed.accessory_category_id = b.getAttribute('data-acat');
+      renderAccessories();
+    }));
+    bindCardActions(appEl);
+  }
+
+  // ---------- View 4: Profile & My Listings ----------
+  function renderProfile() {
+    const st = S.getState();
+    appEl.innerHTML = `
+      <section class="section fade-in">
+        <div class="container">
+          <div class="card-panel mb-3 flex-between">
+            <div>
+              <h2 style="margin:0;">${esc(st.user.full_name || st.user.email)} ${st.user.role === 'ADMIN' ? '<span class="badge badge-warn">ADMIN</span>' : ''}</h2>
+              <p class="text-muted" style="margin:4px 0 0;font-size:0.88rem;">${esc(st.user.email)} • ${esc(st.user.province || 'Hà Nội')}</p>
+            </div>
+            <div class="flex-gap">
+              ${st.user.role === 'ADMIN' ? `<a href="#/admin" class="btn btn-secondary">Vào Admin</a>` : ''}
+              <a href="#/dang-tin" class="btn btn-accent">${ic('plus', 15)} Đăng tin</a>
+              <button type="button" class="btn btn-outline" id="prof-logout-btn">Đăng xuất</button>
+            </div>
+          </div>
+
+          <div class="tabs">
+            <button class="tab-btn ${profileTab === 'my_listings' ? 'active' : ''}" data-ptab="my_listings">Tin của tôi (${st.myListings.length})</button>
+            <button class="tab-btn ${profileTab === 'saved_searches' ? 'active' : ''}" data-ptab="saved_searches">Tìm kiếm đã lưu (${st.savedSearches.length})</button>
+            <button class="tab-btn ${profileTab === 'info' ? 'active' : ''}" data-ptab="info">Thông tin cá nhân</button>
+          </div>
+
+          <div id="prof-tab-body"></div>
+        </div>
+      </section>
+    `;
+
+    document.getElementById('prof-logout-btn').addEventListener('click', async () => {
+      const res = await S.signOut();
+      showToast(res.ok ? 'Đã đăng xuất.' : res.message, res.ok ? 'success' : 'error');
+    });
+    appEl.querySelectorAll('[data-ptab]').forEach((b) => b.addEventListener('click', () => { profileTab = b.getAttribute('data-ptab'); render(); }));
+
+    const body = document.getElementById('prof-tab-body');
+    if (profileTab === 'my_listings') {
+      body.innerHTML = st.myListings.length ? `
+        <div class="listing-list">
+          ${st.myListings.map((l) => `
+            <div class="card-panel flex-between">
+              <div>
+                <a href="#/tin/${esc(l.id)}"><strong>${esc(l.title)}</strong></a>
+                <div class="text-muted" style="font-size:0.82rem;">
+                  <span class="badge ${l.status === 'APPROVED' ? 'badge-ok' : l.status === 'PENDING' ? 'badge-warn' : 'badge-muted'}">${esc(LBL.status[l.status] || l.status)}</span>
+                  • <span class="tabular">${esc(S.formatVND(l.price, l.price_negotiable))}</span> • ${esc(S.timeAgo(l.created_at))}
+                </div>
+              </div>
+              <div class="flex-gap">
+                <a href="#/sua-tin/${esc(l.id)}" class="btn btn-sm btn-outline">${ic('edit', 13)} Sửa</a>
+                <button class="btn btn-sm btn-outline" data-my-sold="${esc(l.id)}">${l.status === 'SOLD' ? 'Mở lại' : 'Đã bán'}</button>
+                <button class="btn btn-sm btn-danger" data-my-del="${esc(l.id)}">${ic('trash', 13)} Xóa</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="empty-state"><div class="emoji">${ic('inbox', 28)}</div><h3>Bạn chưa đăng tin nào</h3><a href="#/dang-tin" class="btn btn-primary mt-2">Đăng tin đầu tiên</a></div>`;
+      body.querySelectorAll('[data-my-sold]').forEach((b) => b.addEventListener('click', async () => {
+        const cur = st.myListings.find((x) => x.id === b.getAttribute('data-my-sold'));
+        await S.patchListing(cur.id, { status: cur.status === 'SOLD' ? 'PENDING' : 'SOLD' });
+        showToast('Đã cập nhật trạng thái tin.'); render();
+      }));
+      body.querySelectorAll('[data-my-del]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-my-del');
+        openConfirmModal({ title: 'Xóa tin đăng?', message: 'Tin sẽ bị xóa khỏi tài khoản của bạn.', onConfirm: async () => { await S.deleteListing(id); render(); } });
+      }));
+    } else if (profileTab === 'saved_searches') {
+      body.innerHTML = st.savedSearches.length ? st.savedSearches.map((ss) => `
+        <div class="card-panel mb-2 flex-between">
+          <div>
+            <strong>${esc(ss.keyword || 'Tất cả từ khóa')}</strong>
+            <div class="text-muted" style="font-size:0.82rem;">Khu vực: ${esc(ss.filters?.province || 'Tất cả Miền Bắc')}</div>
+          </div>
+          <div class="flex-gap">
+            <label class="switch-label"><input type="checkbox" data-ss-tg="${esc(ss.id)}" ${ss.notify_enabled ? 'checked' : ''} /> Nhận TB</label>
+            <button class="btn btn-sm btn-danger" data-ss-del="${esc(ss.id)}">${ic('trash', 13)} Xóa</button>
+          </div>
+        </div>
+      `).join('') : `<div class="empty-state"><div class="emoji">${ic('bookmark', 28)}</div><h3>Chưa có tìm kiếm đã lưu</h3><p>Bấm "Lưu tìm kiếm" ở trang chủ để nhận thông báo khi có chim mới.</p></div>`;
+      body.querySelectorAll('[data-ss-tg]').forEach((cb) => cb.addEventListener('change', () => S.toggleSavedSearch(cb.getAttribute('data-ss-tg'), cb.checked)));
+      body.querySelectorAll('[data-ss-del]').forEach((b) => b.addEventListener('click', async () => { await S.deleteSavedSearch(b.getAttribute('data-ss-del')); render(); }));
+    } else {
+      body.innerHTML = `
+        <form class="card-panel" id="prof-info-form" style="max-width:560px;">
+          <div class="field mb-2"><label>Tên hiển thị</label><input class="input" name="full_name" value="${esc(st.user.full_name || '')}" required /></div>
+          <div class="form-grid-2 mb-2">
+            <div class="field"><label>Số điện thoại</label><input class="input tabular" name="phone" value="${esc(st.user.phone || '')}" /></div>
+            <div class="field"><label>Zalo</label><input class="input" name="zalo" value="${esc(st.user.zalo || '')}" /></div>
+          </div>
+          <div class="form-grid-2 mb-3">
+            <div class="field"><label>Tỉnh / Thành</label><input class="input" name="province" value="${esc(st.user.province || 'Hà Nội')}" /></div>
+            <div class="field"><label>Quận / Huyện</label><input class="input" name="district" value="${esc(st.user.district || '')}" /></div>
+          </div>
+          <button type="submit" class="btn btn-primary">Lưu thông tin</button>
+        </form>
+      `;
+      document.getElementById('prof-info-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await S.updateProfile(Object.fromEntries(new FormData(e.target).entries()));
+        showToast(res.ok ? 'Đã cập nhật hồ sơ!' : res.message, res.ok ? 'success' : 'error');
+      });
+    }
+  }
+
+  function renderCareGuides() {
+    const guides = [
+      {
+        tag: 'Chăm sóc & Vào lửa',
+        title: 'Cách giữ phong độ & vào lửa cho Chào Mào tại nhà',
+        points: [
+          'Tắm nắng nhẹ buổi sáng 20–30 phút (trước 9h30), tránh nắng gắt buổi trưa.',
+          'Kết hợp cám ổn định + hoa quả tươi (chuối mốc, táo, cam) và mồi tươi vừa phải (cào cào, dế).',
+          'Giữ lịch nghỉ ngơi đều: trùm áo lồng chữ A từ khoảng 17h30–18h để chim ngủ sâu, giữ lực bền.'
+        ]
+      },
+      {
+        tag: 'Chọn lồng & Phụ kiện',
+        title: 'Kinh nghiệm chọn lồng & cầu đứng phù hợp từng loài',
+        points: [
+          'Chào mào, khướu: ưu tiên nan khít vừa phải, lồng thoáng để chim bay nhảy thoải mái, không kẹt đầu.',
+          'Hút mật, vành khuyên: chọn nan mảnh khít để chim không chui thoát, kèm cóng nước sạch thay mỗi ngày.',
+          'Cầu đứng nên dùng gỗ tự nhiên vừa chân (không quá trơn), vệ sinh khay phân 2–3 ngày/lần để ngừa bệnh đường hô hấp.'
+        ]
+      },
+      {
+        tag: 'Sau khi nhận chim',
+        title: 'Chăm chim mới về sau khi gửi xe khách Miền Bắc',
+        points: [
+          'Khi nhận chim, đặt nơi yên tĩnh, mở hé áo lồng để chim làm quen ánh sáng và nhiệt độ phòng 30–60 phút.',
+          'Cho uống nước sạch (có thể pha thêm điện giải nhẹ) và ăn đúng loại cám cũ chim đang quen.',
+          'Chưa vội phơi nắng mạnh hoặc kè chim lạ ngay ngày đầu; quay clip báo tình trạng cho Ms Phượng nếu cần tư vấn thêm.'
+        ]
+      }
+    ];
+    appEl.innerHTML = `
+      <section class="section">
+        <div class="container" style="max-width:960px;">
+          <div class="section-head">
+            <div>
+              <h2>Kinh nghiệm nuôi chim cảnh</h2>
+              <p>Tổng hợp hướng dẫn cơ bản từ <strong>chimcanhmienbac</strong> giúp anh em chăm chim khỏe, ổn định và bền lửa.</p>
+            </div>
+            <a href="#/" class="btn btn-outline btn-sm">Quay lại chợ chim</a>
+          </div>
+          <div class="guide-grid">
+            ${guides.map((g) => `
+              <article class="card-panel guide-card">
+                <span class="badge badge-shop mb-2">${esc(g.tag)}</span>
+                <h3>${esc(g.title)}</h3>
+                <ul>
+                  ${g.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}
+                </ul>
+              </article>
+            `).join('')}
+          </div>
+          <div class="card-panel mt-3" style="text-align:center;">
+            <p class="text-muted" style="margin:0 0 10px;">Cần tư vấn cám, lồng hoặc cách chăm riêng cho chú chim bạn đang nuôi?</p>
+            <a href="https://zalo.me/0985290542" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn Zalo Ms Phượng: 0985290542</a>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderFavoritesView() {
+    const st = S.getState();
+    const favList = st.listings.filter((l) => st.favorites.has(l.id));
+    appEl.innerHTML = `
+      <section class="section fade-in">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2>Tin đã lưu yêu thích (${favList.length})</h2>
+              <p>Các tin chim cảnh &amp; phụ kiện bạn đã thả tim</p>
+            </div>
+            <a href="#/" class="btn btn-outline btn-sm">Khám phá thêm</a>
+          </div>
+          ${favList.length
+            ? `<div class="listing-grid">${favList.map((l) => renderCard(l, 'grid')).join('')}</div>`
+            : `<div class="empty-state"><div class="emoji">${ic('heart', 28)}</div><h3>Chưa có tin yêu thích</h3><p>Hãy bấm biểu tượng trái tim trên tin chim bạn ưng ý để lưu lại xem sau.</p><a href="#/" class="btn btn-primary mt-2">Về chợ chim</a></div>`}
+        </div>
+      </section>
+    `;
+    bindCardActions(appEl);
+  }
+
+  function renderNotificationsView() {
+    const st = S.getState();
+    if (!st.user?.id) {
+      appEl.innerHTML = `
+        <section class="section fade-in"><div class="container" style="max-width:600px;">
+          <div class="empty-state">
+            <div class="emoji">${ic('bell', 28)}</div>
+            <h3>Đăng nhập để xem thông báo</h3>
+            <p>Nhận thông báo khi tin được duyệt, có bình luận mới hoặc có chim mới khớp tìm kiếm đã lưu.</p>
+            <button class="btn btn-primary mt-2" type="button" id="noti-login-btn">Đăng nhập</button>
+          </div>
+        </div></section>
+      `;
+      document.getElementById('noti-login-btn')?.addEventListener('click', () => openAuthModal('login'));
+      return;
+    }
+    const unread = st.notifications.filter((n) => !n.is_read).length;
+    appEl.innerHTML = `
+      <section class="section fade-in">
+        <div class="container" style="max-width:780px;">
+          <div class="section-head">
+            <div>
+              <h2>Thông báo của bạn ${unread ? `<span class="badge badge-danger">${unread} mới</span>` : ''}</h2>
+              <p>Cập nhật tin đăng, tìm kiếm đã lưu và tin nhắn từ Admin</p>
+            </div>
+            ${unread ? `<button class="btn btn-outline btn-sm" type="button" id="mark-all-read-btn">Đánh dấu đã đọc tất cả</button>` : ''}
+          </div>
+          <div class="noti-list">
+            ${st.notifications.length ? st.notifications.map((n) => `
+              <div class="noti-item ${n.is_read ? '' : 'unread'}" data-noti-id="${esc(n.id)}" data-noti-link="${esc(n.link || '')}">
+                <div class="noti-dot"></div>
+                <div style="flex:1;min-width:0;">
+                  <strong>${esc(n.title)}</strong>
+                  ${n.body ? `<p>${esc(n.body)}</p>` : ''}
+                  <small class="text-muted">${esc(S.timeAgo(n.created_at))}</small>
+                </div>
+              </div>
+            `).join('') : `<div class="empty-state"><div class="emoji">${ic('inbox', 28)}</div><h3>Chưa có thông báo nào</h3></div>`}
+          </div>
+        </div>
+      </section>
+    `;
+    document.getElementById('mark-all-read-btn')?.addEventListener('click', () => S.markNotificationRead('ALL'));
+    appEl.querySelectorAll('[data-noti-id]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        await S.markNotificationRead(el.getAttribute('data-noti-id'));
+        const lnk = el.getAttribute('data-noti-link');
+        if (lnk) location.hash = lnk;
+      });
+    });
+  }
+
+  function renderContactPage() {
+    const st = S.getState();
+    const c = st.settings.contact || {};
+    const links = getContactLinks(c);
+    appEl.innerHTML = `
+      <section class="section fade-in">
+        <div class="container" style="max-width:980px;">
+          <div class="section-head">
+            <div>
+              <h2>Liên hệ ${esc(st.settings.brand.display_name || 'Chim Cảnh Miền Bắc')}</h2>
+              <p>Hỗ trợ đặt tìm chim theo yêu cầu, giao lưu, ký gửi bán giúp và giải đáp kỹ thuật</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card-panel">
+              <h3 class="mb-2">Gửi tin nhắn trực tiếp cho Admin</h3>
+              <form id="contact-admin-form">
+                <div class="field mb-2">
+                  <label for="ct-name">Họ tên / Tên Zalo <span class="req">*</span></label>
+                  <input class="input" id="ct-name" name="name" value="${esc(st.user?.full_name || '')}" required placeholder="VD: Anh Minh" />
+                </div>
+                <div class="form-grid-2 mb-2">
+                  <div class="field">
+                    <label for="ct-phone">Số điện thoại / Zalo</label>
+                    <input class="input tabular" id="ct-phone" name="phone_or_zalo" value="${esc(st.user?.zalo || st.user?.phone || '')}" placeholder="09xx xxx xxx" />
+                  </div>
+                  <div class="field">
+                    <label for="ct-email">Email (tùy chọn)</label>
+                    <input type="email" class="input" id="ct-email" name="email" value="${esc(st.user?.email || '')}" />
+                  </div>
+                </div>
+                <div class="field mb-2">
+                  <label for="ct-subject">Chủ đề</label>
+                  <input class="input" id="ct-subject" name="subject" placeholder="VD: Tìm Chào mào bổi thuần / Mua sỉ lồng chim" />
+                </div>
+                <div class="field mb-3">
+                  <label for="ct-msg">Nội dung cần hỗ trợ <span class="req">*</span></label>
+                  <textarea class="textarea" id="ct-msg" name="message" rows="4" required placeholder="Mô tả loài chim, tầm giá, khu vực..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">${ic('send', 16)} Gửi liên hệ</button>
+              </form>
+            </div>
+
+            <div class="card-panel">
+              <h3 class="mb-2">Kênh liên hệ chính thức</h3>
+              ${c.address ? `<p class="mb-1 inline-icon-btn">${ic('mapPin', 15)} <span><strong>Địa chỉ:</strong> ${esc(c.address)}</span></p>` : ''}
+              ${c.working_hours ? `<p class="mb-2 inline-icon-btn">${ic('clock', 15)} <span><strong>Giờ hỗ trợ:</strong> ${esc(c.working_hours)}</span></p>` : ''}
+              ${links.length ? `
+                <div class="contact-links-list">
+                  ${links.map((it) => `
+                    <a class="contact-link-card" href="${esc(it.href)}" ${it.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>
+                      <span class="contact-link-icon ${it.cls === 'zalo' ? 'zalo' : ''}">${ic(it.iconName, 17)}</span>
+                      <strong>${esc(it.label)}</strong>
+                      <span class="text-muted">${ic('arrowRight', 15)}</span>
+                    </a>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="empty-inline">
+                  Admin chưa cập nhật link Zalo / Facebook / Hotline công khai. Bạn có thể gửi trực tiếp tin nhắn ở biểu mẫu bên cạnh
+                  ${st.user?.role === 'ADMIN' ? ' hoặc cập nhật tại <a href="#/admin"><strong>Admin → Cấu hình &amp; Liên hệ</strong></a>.' : '.'}
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    document.getElementById('contact-admin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      const fd = new FormData(e.target);
+      const res = await S.submitContact(Object.fromEntries(fd.entries()));
+      btn.disabled = false;
+      if (!res.ok) return showToast(res.message, 'error');
+      showToast('Đã gửi tin nhắn tới Admin! Chúng tôi sẽ phản hồi sớm.', 'success');
+      e.target.reset();
+    });
+  }
+
+  return { renderAccessories, renderProfile, renderCareGuides, renderFavoritesView, renderNotificationsView, renderContactPage };
+};

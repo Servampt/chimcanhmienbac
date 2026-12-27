@@ -9,7 +9,7 @@
   const DEF = window.CCMB_DEFAULTS;
   const listeners = new Set();
 
-  const LISTING_SELECT = 'id,code,user_id,item_type,species_id,accessory_category_id,title,description,price,price_negotiable,age_group,gender,bird_traits,stock_qty,province,district,ward,contact_phone,contact_zalo,seller_type,status,is_pinned,images,video_url,view_count,favorite_count,admin_note,created_at,updated_at,profiles:user_id(id,full_name,avatar_url,phone,zalo,is_verified_seller,sold_count,rating_avg,rating_count),species(id,name,slug,emoji),accessory_categories(id,name,slug,icon)';
+  const LISTING_SELECT = 'id,code,user_id,item_type,species_id,accessory_category_id,title,description,price,price_negotiable,age_group,gender,bird_traits,stock_qty,province,district,ward,contact_phone,contact_zalo,seller_type,status,is_pinned,images,video_url,view_count,favorite_count,created_at,updated_at,profiles:user_id(id,full_name,avatar_url,phone,zalo,is_verified_seller,sold_count,rating_avg,rating_count),species(id,name,slug,emoji),accessory_categories(id,name,slug,icon)';
   const LISTING_SELECT_EXT = LISTING_SELECT + ',comments_locked,contact_clicks';
   const PROFILE_SELECT = 'id,email,full_name,phone,zalo,avatar_url,province,district,role,is_verified_seller,is_banned,sold_count,rating_avg,rating_count,created_at';
   let extrasColsReady = null; // null = chưa kiểm tra, true = đã chạy migration_final_polish.sql
@@ -79,6 +79,8 @@
     schemaReady: false,
     error: null,
     session: null,
+    authReady: false,
+    authError: '',
     user: null,
     selectedProvince: localStorage.getItem('ccmb_province') || 'Hà Nội',
     inlineEdit: localStorage.getItem('ccmb_inline_edit') === '1',
@@ -115,8 +117,18 @@
     });
   }
 
+  // Older settings may contain blank contact fields. Only use the approved shop identity.
+  function shopContact(value) {
+    const contact = { ...DEF.contact, ...value };
+    for (const key of ['hotline', 'contact_name', 'zalo_url']) {
+      if (contact[key] !== DEF.contact[key]) contact[key] = DEF.contact[key];
+    }
+    return contact;
+  }
+
   function applyAccentColor() {
-    const color = state.settings?.brand?.accent_color;
+    const accent = state.settings?.brand?.accent_color;
+    const color = ['#1a4f35', '#1f5c3e'].includes(accent) ? '#164733' : accent;
     if (color && /^#[0-9a-fA-F]{6}$/.test(color)) {
       document.documentElement.style.setProperty('--primary', color);
     }
@@ -163,7 +175,7 @@
 
       if (!fbRes.error && Array.isArray(fbRes.data)) {
         state.feedbacksReady = true;
-        state.feedbacks = fbRes.data;
+        state.feedbacks = fbRes.data.filter((item) => item.image_url?.trim());
       } else {
         state.feedbacksReady = false;
         state.feedbacks = [];
@@ -184,7 +196,7 @@
       if (!setRes.error && Array.isArray(setRes.data)) {
         setRes.data.forEach((row) => {
           if (row.key === 'brand' && row.value) state.settings.brand = Object.assign({}, DEF.brand, row.value);
-          if (row.key === 'contact' && row.value) state.settings.contact = Object.assign({}, DEF.contact, row.value);
+          if (row.key === 'contact' && row.value) state.settings.contact = shopContact(row.value);
           if (row.key === 'posting' && row.value) state.settings.posting = Object.assign({}, DEF.posting, row.value);
           if (row.key === 'shipping_policy' && row.value) state.settings.shipping_policy = Object.assign({}, DEF.shipping_policy, row.value);
         });
@@ -201,62 +213,86 @@
     emit();
   }
 
-  async function refreshUserData() {
-    if (!sb || !state.session?.user) {
-      state.user = null;
-      state.myListings = [];
-      state.favorites = new Set();
-      state.savedSearches = [];
-      state.notifications = [];
-      state.adminListings = [];
-      state.adminContacts = [];
-      state.adminReports = [];
-      state.adminComments = [];
-      emit();
+  // Invalidate all outstanding private reads when the identity or role changes.
+  let authVersion = 0;
+  let pendingSession = null;
+  let userRead = 0;
+
+  function clearPrivateData() {
+    Object.assign(state, {
+      user: null, session: null, myListings: [], favorites: new Set(), savedSearches: [],
+      notifications: [], cloneDraft: null, inlineEdit: false, adminUsersLoaded: false,
+      adminListings: [], adminUsers: [], adminContacts: [], adminReports: [],
+      adminComments: [], adminFeedbacks: []
+    });
+  }
+
+  function endSession(message = '') {
+    authVersion++;
+    pendingSession = null;
+    clearPrivateData();
+    localStorage.removeItem('ccmb_inline_edit');
+    state.authReady = true;
+    state.authError = message;
+    emit();
+  }
+
+  const unverified = 'Không thể xác minh tài khoản. Vui lòng thử lại hoặc đăng nhập lại.';
+
+  async function refreshUserData(session = state.session) {
+    if (!sb || !session?.access_token) return;
+    const version = authVersion;
+    const read = ++userRead;
+    const stale = () => version !== authVersion || read !== userRead;
+    const uid = session.user.id;
+    const { data: profile, error } = await sb.from('profiles').select(PROFILE_SELECT).eq('id', uid).maybeSingle();
+    if (stale()) return;
+    if (error || profile?.id !== uid || !['ADMIN', 'USER'].includes(profile.role) || profile.is_banned !== false) {
+      endSession(profile?.is_banned ? 'Tài khoản đã bị tạm khóa.' : unverified);
       return;
     }
-
-    const uid = state.session.user.id;
-    const [profRes, myRes, favRes, ssRes, notiRes] = await Promise.all([
-      sb.from('profiles').select(PROFILE_SELECT).eq('id', uid).maybeSingle(),
+    if (state.user && state.user.role !== profile.role) {
+      clearPrivateData();
+      state.authReady = false;
+      emit();
+    }
+    const [myRes, favRes, ssRes, notiRes] = await Promise.all([
       selectListingsWithFallback((cols) => sb.from('listings').select(cols).eq('user_id', uid).order('created_at', { ascending: false })),
       sb.from('favorites').select('listing_id').eq('user_id', uid),
       sb.from('saved_searches').select('id,keyword,filters,notify_enabled,created_at').eq('user_id', uid).order('created_at', { ascending: false }),
       sb.from('notifications').select('id,title,body,link,type,is_read,created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(40)
     ]);
 
-    state.user = profRes.data || {
-      id: uid,
-      email: state.session.user.email,
-      full_name: state.session.user.user_metadata?.full_name || state.session.user.email,
-      role: 'USER',
-      is_verified_seller: false,
-      is_banned: false,
-      sold_count: 0,
-      rating_avg: 0,
-      rating_count: 0
-    };
+    if (stale()) return;
+    state.session = session;
+    state.user = profile;
     state.myListings = Array.isArray(myRes.data) ? myRes.data : [];
     state.favorites = new Set(Array.isArray(favRes.data) ? favRes.data.map((f) => f.listing_id) : []);
     state.savedSearches = Array.isArray(ssRes.data) ? ssRes.data : [];
     state.notifications = Array.isArray(notiRes.data) ? notiRes.data : [];
 
     if (state.user.role === 'ADMIN') {
+      state.inlineEdit = localStorage.getItem('ccmb_inline_edit') === '1';
       await refreshAdminData();
+      if (stale()) return;
     } else {
       state.inlineEdit = false;
       localStorage.setItem('ccmb_inline_edit', '0');
     }
+    state.authReady = true;
+    state.authError = '';
     emit();
   }
 
   async function refreshAdminData() {
+    const admin = state.user;
     if (!sb || state.user?.role !== 'ADMIN') return;
     const [allRes, ctRes, rpRes] = await Promise.all([
-      selectListingsWithFallback((cols) => sb.from('listings').select(cols).order('created_at', { ascending: false }).limit(300)),
+      selectListingsWithFallback((cols) => sb.from('listings').select(cols + ',admin_note').order('created_at', { ascending: false }).limit(300)),
       sb.from('contact_messages').select('id,name,phone_or_zalo,email,subject,message,status,admin_note,created_at').order('created_at', { ascending: false }).limit(100),
       sb.from('reports').select('id,listing_id,reason,details,status,admin_note,created_at,listings(id,code,title)').order('created_at', { ascending: false }).limit(100)
     ]);
+    if (admin !== state.user) return;
     if (!allRes.error && Array.isArray(allRes.data)) state.adminListings = allRes.data;
     if (!ctRes.error && Array.isArray(ctRes.data)) state.adminContacts = ctRes.data;
     if (!rpRes.error && Array.isArray(rpRes.data)) state.adminReports = rpRes.data;
@@ -264,10 +300,12 @@
   }
 
   async function fetchAdminFeedbacks() {
+    const admin = state.user;
     if (!sb || state.user?.role !== 'ADMIN') return [];
     const res = await sb.from('customer_feedbacks')
       .select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at')
       .order('sort_order', { ascending: true }).order('created_at', { ascending: false }).limit(100);
+    if (admin !== state.user) return [];
     if (!res.error && Array.isArray(res.data)) {
       state.feedbacksReady = true;
       state.adminFeedbacks = res.data;
@@ -278,6 +316,7 @@
   }
 
   async function fetchAdminComments() {
+    const admin = state.user;
     if (!sb || state.user?.role !== 'ADMIN') return [];
     let res = await sb.from('comments')
       .select('id,listing_id,user_id,content,is_anonymous,guest_label,is_pinned,created_at,listings(id,code,title),profiles:user_id(full_name,email,role)')
@@ -288,6 +327,7 @@
         .select('id,listing_id,user_id,content,created_at,listings(id,code,title),profiles:user_id(full_name,email,role)')
         .order('created_at', { ascending: false }).limit(100);
     }
+    if (admin !== state.user) return [];
     state.adminComments = (!res.error && Array.isArray(res.data)) ? res.data : [];
     return state.adminComments;
   }
@@ -301,26 +341,75 @@
     if (!sb) {
       state.ready = true;
       state.loading = false;
-      emit();
+      endSession();
       return;
     }
-    const { data } = await sb.auth.getSession();
-    state.session = data?.session || null;
-    await refreshPublicData();
-    await refreshUserData();
-
-    sb.auth.onAuthStateChange(async (_evt, session) => {
-      state.session = session || null;
-      await refreshUserData();
+    // onAuthStateChange runs under the SDK lock. Never await a Supabase call inside it.
+    const initialAuth = new Promise((resolve) => {
+      sb.auth.onAuthStateChange((event, session) => {
+        const ready = syncSession(session);
+        if (event === 'INITIAL_SESSION') resolve(ready);
+      });
     });
+    await Promise.all([refreshPublicData(), initialAuth]);
+  }
+
+  function syncSession(session, force = false) {
+    const token = session?.access_token;
+    if (!token || !session.user?.id) {
+      endSession();
+      return Promise.resolve();
+    }
+    if (pendingSession?.token === token) return pendingSession.ready;
+    if (!force && state.session?.access_token === token && state.user) return Promise.resolve();
+
+    const version = ++authVersion;
+    if (state.user?.id !== session.user.id) {
+      if (state.user) localStorage.removeItem('ccmb_inline_edit');
+      clearPrivateData();
+      state.authReady = false;
+      state.authError = '';
+      emit();
+    }
+    const ready = new Promise((resolve) => setTimeout(resolve, 0)).then(async () => {
+      if (version !== authVersion) return;
+      // A cached session alone is not proof of identity. Resolve the token at Auth.
+      const { data, error } = await sb.auth.getUser(token);
+      if (version !== authVersion) return;
+      if (error || data?.user?.id !== session.user.id) return endSession(unverified);
+      await refreshUserData(session);
+    }).catch(() => {
+      if (version === authVersion) endSession(unverified);
+    }).finally(() => {
+      if (version === authVersion) pendingSession = null;
+    });
+    pendingSession = { token, ready };
+    return ready;
+  }
+
+  async function revalidateSession() {
+    if (!sb) return;
+    const version = authVersion;
+    const { data, error } = await sb.auth.getSession();
+    if (version !== authVersion) return pendingSession?.ready;
+    if (error) return endSession(unverified);
+    await syncSession(data?.session, true);
+  }
+
+  async function finishLogin(session, message) {
+    await syncSession(session);
+    if (!session || !state.authReady || state.session?.access_token !== session.access_token) {
+      return { ok: false, message: state.authError || unverified };
+    }
+    return { ok: true, message };
   }
 
   // ---------- Auth ----------
   async function signIn(email, password) {
     if (!sb) return { ok: false, message: 'Chưa kết nối Supabase mới cho chimcanhmienbac.' };
-    const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+    const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
     if (error) return { ok: false, message: error.message };
-    return { ok: true, message: 'Đăng nhập thành công!' };
+    return finishLogin(data?.session, 'Đăng nhập thành công!');
   }
 
   async function signUp(email, password, fullName) {
@@ -332,14 +421,18 @@
     });
     if (error) return { ok: false, message: error.message };
     if (!data?.session) return { ok: true, message: 'Đăng ký thành công! Vui lòng kiểm tra email để xác nhận.' };
-    return { ok: true, message: 'Đăng ký & đăng nhập thành công!' };
+    return finishLogin(data.session, 'Đăng ký & đăng nhập thành công!');
   }
 
   async function signOut() {
-    if (sb) await sb.auth.signOut();
-    state.inlineEdit = false;
-    localStorage.setItem('ccmb_inline_edit', '0');
-    return { ok: true };
+    try {
+      const { error } = sb ? await sb.auth.signOut() : {};
+      if (error) return { ok: false, message: 'Chưa đăng xuất được. Vui lòng thử lại.' };
+      if (state.session || state.authError || pendingSession) endSession();
+      return { ok: true };
+    } catch {
+      return { ok: false, message: 'Không thể đăng xuất. Hãy kiểm tra kết nối.' };
+    }
   }
 
   async function updateProfile(fields) {
@@ -389,6 +482,9 @@
   async function saveListing(payload) {
     if (!sb || !state.user?.id) return { ok: false, message: 'Vui lòng đăng nhập và kết nối Supabase trước khi đăng tin.' };
     const isAdmin = state.user.role === 'ADMIN';
+    if (payload.id && !isAdmin && !state.myListings.some((l) => l.id === payload.id && l.user_id === state.user.id)) {
+      return { ok: false, message: 'Bạn không có quyền sửa tin này.' };
+    }
     const row = {
       item_type: payload.item_type === 'ACCESSORY' ? 'ACCESSORY' : 'BIRD',
       species_id: payload.item_type === 'BIRD' ? (payload.species_id || null) : null,
@@ -532,11 +628,13 @@
   // ---------- Social: Favorites, Saved Searches, Notifications, Comments, Reviews, Contact, Reports ----------
   async function toggleFavorite(listingId) {
     if (!sb || !state.user?.id) return { ok: false, needLogin: true, message: 'Vui lòng đăng nhập để lưu tin yêu thích.' };
+    const version = authVersion;
     const has = state.favorites.has(listingId);
     const res = has
       ? await sb.from('favorites').delete().eq('user_id', state.user.id).eq('listing_id', listingId)
       : await sb.from('favorites').insert({ user_id: state.user.id, listing_id: listingId });
     if (res.error) return { ok: false, message: res.error.message };
+    if (version !== authVersion) return { ok: false, message: unverified };
     if (has) state.favorites.delete(listingId);
     else state.favorites.add(listingId);
     const target = state.listings.find((x) => x.id === listingId);
@@ -718,6 +816,7 @@
   // ---------- Admin CMS CRUD ----------
   async function saveSetting(key, value) {
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền lưu cấu hình.' };
+    if (key === 'contact') value = shopContact(value);
     const { error } = await sb.from('site_settings').upsert({ key, value, updated_at: new Date().toISOString() });
     if (error) return { ok: false, message: error.message };
     state.settings[key] = Object.assign({}, DEF[key] || {}, value);
@@ -824,7 +923,8 @@
 
   // Vercel Serverless /api/admin calls
   async function adminApi(method, body) {
-    if (!state.session?.access_token) return { ok: false, message: 'Thiếu phiên đăng nhập.' };
+    const admin = state.user;
+    if (admin?.role !== 'ADMIN' || !state.session?.access_token) return { ok: false, message: 'Thiếu phiên đăng nhập.' };
     try {
       const res = await fetch('/api/admin', {
         method,
@@ -835,6 +935,10 @@
         body: body ? JSON.stringify(body) : undefined
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) {
+        if (admin === state.user) endSession(unverified);
+        return { ok: false, denied: true, message: unverified };
+      }
       if (!res.ok) return { ok: false, message: json.error || `Lỗi API (${res.status})` };
       return Object.assign({ ok: true }, json);
     } catch {
@@ -843,7 +947,9 @@
   }
 
   async function fetchAdminUsers() {
+    const admin = state.user;
     const res = await adminApi('GET');
+    if (admin !== state.user) return { ok: false };
     if (res.ok && Array.isArray(res.users)) {
       state.adminUsers = res.users;
       state.adminUsersLoaded = true;
@@ -851,6 +957,7 @@
     } else if (sb && state.user?.role === 'ADMIN') {
       // Fallback trực tiếp qua RLS nếu chưa deploy /api/admin
       const { data } = await sb.from('profiles').select(PROFILE_SELECT).order('created_at', { ascending: false });
+      if (admin !== state.user) return { ok: false };
       if (Array.isArray(data)) {
         state.adminUsers = data;
         state.adminUsersLoaded = true;
@@ -939,7 +1046,8 @@
     getState: () => state,
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     init,
-    refresh: async () => { await refreshPublicData(); await refreshUserData(); },
+    revalidateSession,
+    refresh: async () => { await Promise.all([refreshPublicData(), revalidateSession()]); },
     refreshAdminData,
     formatVND,
     timeAgo,
@@ -972,7 +1080,7 @@
     fetchAdminUsers,
     adminSetRole: async (userId, role) => {
       const res = await adminApi('POST', { action: 'SET_ROLE', userId, role });
-      if (res.ok) return res;
+      if (res.ok || res.denied) return res;
       if (sb && state.user?.role === 'ADMIN') {
         const { error } = await sb.from('profiles').update({ role }).eq('id', userId);
         if (!error) return { ok: true, role };
@@ -982,7 +1090,7 @@
     },
     adminSetBanned: async (userId, isBanned) => {
       const res = await adminApi('POST', { action: 'SET_BANNED', userId, isBanned });
-      if (res.ok) return res;
+      if (res.ok || res.denied) return res;
       if (sb && state.user?.role === 'ADMIN') {
         const { error } = await sb.from('profiles').update({ is_banned: Boolean(isBanned) }).eq('id', userId);
         if (!error) return { ok: true, is_banned: Boolean(isBanned) };
@@ -992,7 +1100,7 @@
     },
     adminSetVerified: async (userId, isVerified) => {
       const res = await adminApi('POST', { action: 'SET_VERIFIED', userId, isVerified });
-      if (res.ok) return res;
+      if (res.ok || res.denied) return res;
       if (sb && state.user?.role === 'ADMIN') {
         const { error } = await sb.from('profiles').update({ is_verified_seller: Boolean(isVerified) }).eq('id', userId);
         if (!error) return { ok: true, is_verified_seller: Boolean(isVerified) };
@@ -1002,7 +1110,7 @@
     },
     adminSendNotification: async (payload) => {
       const res = await adminApi('POST', Object.assign({ action: 'SEND_NOTIFICATION' }, payload));
-      if (res.ok) return res;
+      if (res.ok || res.denied) return res;
       if (sb && state.user?.role === 'ADMIN') {
         let targetIds = [];
         if (payload.broadcast) {

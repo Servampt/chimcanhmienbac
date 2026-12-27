@@ -31,7 +31,7 @@
         </div>
         <div class="field mb-2"><label>Tiêu đề chính trang chủ</label><input class="input" name="banner_title" value="${esc(b.banner_title || '')}" /></div>
         <div class="field mb-2"><label>Phụ đề Hero Banner</label><input class="input" name="banner_subtitle" value="${esc(b.banner_subtitle || '')}" placeholder="Quay video thực tế, giao dịch rõ ràng..." /></div>
-        <div class="field mb-2"><label>Ảnh bìa Hero Banner (URL, để trống dùng nền xanh rừng)</label><input class="input" name="banner_image_url" value="${esc(b.banner_image_url || '')}" placeholder="https://..." /></div>
+        <div class="field mb-2"><label>Ảnh bìa Hero Banner (URL, để trống dùng tranh minh họa)</label><input class="input" name="banner_image_url" value="${esc(b.banner_image_url || '')}" placeholder="https://..." /></div>
         <div class="field mb-2"><label>Slogan / Mô tả ngắn footer</label><input class="input" name="slogan" value="${esc(b.slogan || '')}" /></div>
         <div class="field mb-2"><label>Thông báo đỉnh trang (để trống để ẩn)</label><input class="input" name="top_notice" value="${esc(b.top_notice || '')}" placeholder="VD: Giao chim tận nơi nội thành Hà Nội cuối tuần" /></div>
         <div class="field mb-3"><label>Màu nhấn chính</label><input type="color" class="input" name="accent_color" value="${esc(b.accent_color || '#1a4f35')}" style="height:44px;padding:4px;" /></div>

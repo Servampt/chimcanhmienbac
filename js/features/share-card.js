@@ -1,268 +1,245 @@
-// =========================================================
-// chimcanhmienbac — Feature: Xuất ảnh đăng Zalo / Facebook
-// Vẽ trực tiếp ảnh PNG 1080×1080 trên trình duyệt (Canvas).
-// Gồm: logo shop, ảnh chim, mã tin, tiêu đề, giá, khu vực,
-// trạng thái và thông tin Zalo Ms Phượng (0985290542).
-// =========================================================
-
+// Local PNG studio. Listing data stays on-device; only the original cover is requested.
 (function () {
-  function ic(name, size = 16) {
-    return window.CCMB_ICONS ? window.CCMB_ICONS.icon(name, size) : '';
-  }
+  'use strict';
+  const formats = [
+    ['square', 'Vuông 1:1', 'Facebook / Zalo'],
+    ['story', 'Dọc 9:16', 'Story / TikTok / Trạng thái Zalo'],
+    ['ivory', 'Tối giản', 'Khung ngà / Viền đồng vàng']
+  ];
+  const green = '#164733', ivory = '#fffdf6', gold = '#edc672', bronze = '#9d6a12';
+  const font = '"Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
 
-  function esc(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-
-  function loadImage(src) {
-    return new Promise((resolve) => {
-      if (!src) return resolve(null);
+  function loadCover(src) {
+    if (!src) return Promise.resolve(null);
+    return new Promise(resolve => {
       const img = new Image();
+      const timeout = setTimeout(() => finish(null), 6500);
+      function finish(result) {
+        clearTimeout(timeout);
+        img.onload = img.onerror = null;
+        if (!result) img.removeAttribute('src');
+        resolve(result);
+      }
       img.crossOrigin = 'anonymous';
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
+      img.onload = () => finish(img.naturalWidth && img.naturalHeight ? img : null);
+      img.onerror = () => finish(null);
       img.src = src;
     });
   }
 
-  function roundRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
+  function imageCover(ctx, img, x, y, width, height) {
+    if (!img) {
+      // No substitute listing or stock photograph: use a branded type-only card.
+      const wash = ctx.createLinearGradient(x, y, x + width, y + height);
+      wash.addColorStop(0, '#102f26');
+      wash.addColorStop(1, '#347657');
+      ctx.fillStyle = wash;
+      ctx.fillRect(x, y, width, height);
+      emblem(ctx, x + width / 2, y + Math.min(height * .52, 790), 250, gold);
+      return;
+    }
+    const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight);
+    const w = width / scale, h = height / scale;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (img.naturalWidth - w) / 2, (img.naturalHeight - h) / 2, w, h, x, y, width, height);
   }
 
-  function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 2) {
-    const words = String(text || '').split(/\s+/);
-    let line = '';
-    let lines = [];
-    for (let i = 0; i < words.length; i++) {
-      const test = line ? `${line} ${words[i]}` : words[i];
-      if (ctx.measureText(test).width > maxWidth && line) {
-        lines.push(line);
-        line = words[i];
-        if (lines.length === maxLines - 1) break;
-      } else {
-        line = test;
-      }
-    }
-    if (lines.length < maxLines && line) {
-      const remaining = words.slice(lines.join(' ').split(/\s+/).filter(Boolean).length).join(' ');
-      let last = remaining || line;
-      while (ctx.measureText(last).width > maxWidth && last.length > 3) {
-        last = last.slice(0, -1);
-      }
-      if (last !== remaining && remaining) last = `${last.slice(0, -2)}…`;
-      lines.push(last);
-    }
-    lines.forEach((ln, idx) => ctx.fillText(ln, x, y + idx * lineHeight));
-    return lines.length;
-  }
-
-  async function renderCardDataUrl(listing, state) {
-    const W = 1080;
-    const H = 1080;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d');
-
-    // Background
-    ctx.fillStyle = '#f6f7f4';
-    ctx.fillRect(0, 0, W, H);
-
-    // Header bar
-    const grad = ctx.createLinearGradient(0, 0, W, 118);
-    grad.addColorStop(0, '#16442d');
-    grad.addColorStop(1, '#246b48');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, 118);
-
-    // Bird emblem badge
-    ctx.fillStyle = '#0f3321';
-    roundRect(ctx, 44, 24, 70, 70, 16);
-    ctx.fill();
-    ctx.fillStyle = '#eab308';
-    ctx.beginPath();
-    ctx.ellipse(79, 60, 20, 14, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f97316';
-    ctx.beginPath();
-    ctx.moveTo(98, 55);
-    ctx.lineTo(107, 58);
-    ctx.lineTo(98, 62);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#16211b';
-    ctx.beginPath();
-    ctx.arc(88, 55, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Brand text
-    const brandName = state.settings?.brand?.name || 'chimcanhmienbac';
-    ctx.fillStyle = '#fde047';
-    ctx.font = '700 20px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.fillText('CHIM CẢNH MIỀN BẮC', 132, 50);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 34px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.fillText(brandName, 132, 86);
-
-    // Listing code pill
-    const codeText = listing.code || 'TIN MỚI';
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    roundRect(ctx, W - 260, 34, 216, 50, 25);
-    ctx.fill();
-    ctx.fillStyle = '#fde047';
-    ctx.font = '700 24px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(codeText, W - 152, 68);
-    ctx.textAlign = 'left';
-
-    // Photo frame
-    const imgX = 44, imgY = 144, imgW = W - 88, imgH = 520;
+  function emblem(ctx, x, y, size, color) {
     ctx.save();
-    roundRect(ctx, imgX, imgY, imgW, imgH, 24);
-    ctx.clip();
-    ctx.fillStyle = '#e6eee8';
-    ctx.fillRect(imgX, imgY, imgW, imgH);
-
-    const coverUrl = Array.isArray(listing.images) ? listing.images[0] : '';
-    const img = await loadImage(coverUrl);
-    if (img) {
-      // Cover crop
-      const scale = Math.max(imgW / img.width, imgH / img.height);
-      const dw = img.width * scale;
-      const dh = img.height * scale;
-      ctx.drawImage(img, imgX + (imgW - dw) / 2, imgY + (imgH - dh) / 2, dw, dh);
-    } else {
-      ctx.fillStyle = '#5f7a6b';
-      ctx.font = '700 34px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Hình ảnh thực tế xem qua Zalo', W / 2, imgY + imgH / 2);
-      ctx.textAlign = 'left';
-    }
-    ctx.restore();
-
-    // Status pill over photo
-    if (listing.status === 'RESERVED' || listing.status === 'SOLD') {
-      const label = listing.status === 'SOLD' ? 'ĐÃ BÁN' : 'ĐÃ CỌC / ĐANG GIỮ';
-      ctx.fillStyle = listing.status === 'SOLD' ? 'rgba(201,33,39,0.92)' : 'rgba(217,119,6,0.94)';
-      roundRect(ctx, imgX + 20, imgY + 20, listing.status === 'SOLD' ? 160 : 280, 50, 25);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = '800 24px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(label, imgX + 20 + (listing.status === 'SOLD' ? 80 : 140), imgY + 54);
-      ctx.textAlign = 'left';
-    } else if (listing.video_url) {
-      ctx.fillStyle = 'rgba(20,26,22,0.82)';
-      roundRect(ctx, imgX + 20, imgY + 20, 210, 44, 22);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = '700 20px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-      ctx.fillText('▶ Có video hót thật', imgX + 38, imgY + 49);
-    }
-
-    // Info card
-    ctx.fillStyle = '#ffffff';
-    roundRect(ctx, 44, 686, W - 88, 212, 24);
-    ctx.fill();
-    ctx.strokeStyle = '#e2e7e0';
+    ctx.translate(x, y);
+    ctx.scale(size / 64, size / 64);
     ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 0, 31, 0, 2 * Math.PI);
     ctx.stroke();
-
-    // Title
-    ctx.fillStyle = '#18211c';
-    ctx.font = '800 34px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    wrapText(ctx, listing.title || 'Chim cảnh Miền Bắc', 76, 738, W - 152, 42, 2);
-
-    // Price
-    const priceStr = window.CCMBStore.formatVND(listing.price, listing.price_negotiable);
-    ctx.fillStyle = '#c92127';
-    ctx.font = '800 44px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.fillText(priceStr, 76, 836);
-
-    // Meta line
-    const spName = listing.species?.name || listing.accessory_categories?.name || '';
-    const loc = [listing.district, listing.province].filter(Boolean).join(', ');
-    const meta = [spName, listing.bird_traits, loc].filter(Boolean).join('  •  ');
-    ctx.fillStyle = '#4f5e56';
-    ctx.font = '600 22px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    wrapText(ctx, meta || 'Xem chim trực tiếp hoặc gửi xe khách Miền Bắc', 76, 874, W - 152, 28, 1);
-
-    // Footer contact CTA
-    ctx.fillStyle = '#16442d';
-    roundRect(ctx, 44, 922, W - 88, 118, 24);
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D('M-21 19L-12 3Q-9 -5 1 -4Q3 -17 13 -14Q17 -13 18 -9L24 -7L18 -5Q16 11 0 12L-9 11ZM-13 5 Q-5 9 6 0 Q-6 6 -13 5'));
+    ctx.fillStyle = green;
+    ctx.beginPath();
+    ctx.arc(11, -9, 1.7, 0, 2 * Math.PI);
     ctx.fill();
+    ctx.restore();
+  }
 
-    const c = state.settings?.contact || {};
-    const contactName = c.contact_name || 'Ms Phượng';
-    const rawPhone = String(listing.contact_phone || c.hotline || '0985290542').trim();
-    const cleanDigits = rawPhone.replace(/\D+/g, '');
-    const displayPhone = cleanDigits.length === 10
-      ? `${cleanDigits.slice(0, 4)} ${cleanDigits.slice(4, 7)} ${cleanDigits.slice(7)}`
-      : rawPhone;
-
-    ctx.fillStyle = '#fde047';
-    ctx.font = '700 20px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.fillText(`LIÊN HỆ ZALO CHỐT ĐƠN — ${contactName.toUpperCase()}`, 76, 964);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 44px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.fillText(displayPhone, 76, 1015);
-
-    ctx.fillStyle = '#0068ff';
-    roundRect(ctx, W - 300, 950, 224, 62, 31);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 25px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Chat Zalo ngay', W - 188, 990);
-    ctx.textAlign = 'left';
-
-    try {
-      return canvas.toDataURL('image/png');
-    } catch {
-      return null;
+  function draw(template, data, img) {
+    const story = template === 'story', minimal = template === 'ivory';
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = 1080, h = canvas.height = story ? 1920 : 1080;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = ivory;
+    ctx.fillRect(0, 0, w, h);
+    function label(value, x, y, size, color, max = 960, align = 'left', weight = 700) {
+      ctx.font = `${weight} ${size}px ${font}`;
+      ctx.textAlign = align;
+      ctx.fillStyle = color;
+      ctx.fillText(String(value), x, y, max);
     }
+    function title(y, size, color) {
+      ctx.font = `800 ${size}px ${font}`;
+      const width = minimal ? 928 : 960;
+      const words = data.title.trim().split(/\s+/);
+      const lines = [words.shift()];
+      for (const word of words) {
+        const line = lines.length - 1;
+        if (!line && ctx.measureText(`${lines[0]} ${word}`).width > width) lines.push(word);
+        else lines[line] += ' ' + word;
+      }
+      lines.forEach((line, index) => {
+        let text = line;
+        if (ctx.measureText(text).width > width) {
+          while (text && ctx.measureText(`${text}…`).width > width) text = text.slice(0, -1);
+          text += '…';
+        }
+        const baseline = y + (index - (lines.length - 1) / 2) * size * 1.34;
+        label(text, minimal ? 540 : 60, baseline, size, color, width, minimal ? 'center' : 'left', 800);
+      });
+    }
+    function shade(from, to, start, end) {
+      const gradient = ctx.createLinearGradient(0, from, 0, to);
+      gradient.addColorStop(0, start);
+      gradient.addColorStop(1, end);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, from, w, to - from);
+    }
+    const info = [data.species, data.location].filter(Boolean).join('  ·  ');
+    if (minimal) {
+      ctx.strokeStyle = bronze;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(24, 24, 1032, 1032);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(33, 33, 1014, 1014);
+      label('chimcanhmienbac', 540, 99, 38, green, 720, 'center', 800);
+      imageCover(ctx, img, 74, 133, 932, 462);
+      label([data.code, data.status, info].filter(Boolean).join('  ·  '), 540, 652, 26, '#764c08', 924, 'center');
+      title(741, 38, green);
+      label(data.price, 540, 850, 54, '#b92028', 920, 'center', 800);
+      ctx.fillStyle = bronze;
+      ctx.fillRect(460, 884, 160, 2);
+      label(data.contact, 540, 946, 35, green, 922, 'center', 800);
+      label(data.link, 540, 1000, 23, '#48594f', 924, 'center', 500);
+    } else {
+      imageCover(ctx, img, 0, 0, w, story ? h : 658);
+      shade(0, story ? 530 : 216, '#061b15db', '#061b1500');
+      const top = story ? 212 : 86;
+      emblem(ctx, 90, top - 14, 62, gold);
+      label('chimcanhmienbac', 140, top, 39, '#fff', 555, 'left', 800);
+      label(data.code, 1020, top - 3, 28, '#fff', 280, 'right');
+      if (story) {
+        shade(830, 1480, '#092c2000', '#092c20');
+        ctx.fillStyle = '#092c20';
+        ctx.fillRect(0, 1480, w, 440);
+      } else {
+        ctx.fillStyle = green;
+        ctx.fillRect(0, 940, w, 140);
+      }
+      const row = story ? 1136 : 712;
+      const badge = data.status === 'Đã cọc' ? gold : story ? ivory : green;
+      ctx.fillStyle = badge;
+      ctx.fillRect(60, row - 35, 202, 48);
+      label(data.status, 161, row - 2, 24, badge === green ? '#fff' : green, 182, 'center');
+      label(info, 286, row, story ? 32 : 27, story ? '#fff' : green, 734);
+      title(story ? 1281 : 805, story ? 57 : 40, story ? '#fff' : '#182c22');
+      label(data.price, 60, story ? 1452 : 909, story ? 80 : 56, story ? gold : '#b92028', 960, 'left', 800);
+      label(data.contact, 60, story ? 1597 : 1003, story ? 48 : 38, story ? '#fff' : gold, 960, 'left', 800);
+      label(data.link, 60, story ? 1663 : 1052, story ? 25 : 23, '#fff', 960, 'left', 500);
+    }
+    return canvas;
+  }
+
+  function png(canvas) {
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG')), 'image/png'));
   }
 
   async function openShareCardModal({ listing, S, openModal, showToast }) {
+    const ic = window.CCMB_ICONS.icon;
+    const contact = S.getState().settings.contact;
+    const data = {
+      title: listing.title || 'Chim cảnh Miền Bắc',
+      status: listing.status === 'RESERVED' ? 'Đã cọc' : window.CCMB_LABELS.status[listing.status] || '',
+      price: S.formatVND(listing.price, listing.price_negotiable),
+      code: listing.code || '',
+      species: listing.species?.name || listing.accessory_categories?.name || '',
+      location: [listing.district, listing.province].filter(Boolean).join(', '),
+      contact: `Zalo ${contact.contact_name || 'Ms Phượng'}: ${contact.hotline || '0985290542'}`,
+      link: `${location.origin}/share?id=${encodeURIComponent(listing.id)}`
+    };
     openModal(`
-      <div class="modal-head">
-        <h3 class="inline-icon-btn">${ic('camera', 18)} Xuất ảnh đăng Zalo / Facebook</h3>
+      <div class="modal-head"><h3>Studio ảnh Zalo / Facebook</h3>
         <button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
       </div>
-      <div id="sc-preview-wrap" style="text-align:center;padding:18px 0;">
-        <p class="text-muted">Đang tạo ảnh thẻ tin chất lượng cao (1080×1080)...</p>
-      </div>
-    `);
-    const dataUrl = await renderCardDataUrl(listing, S.getState());
+      <div class="sc-layout">
+        <div id="sc-preview-wrap" aria-live="polite"><span class="text-muted">Đang chuẩn bị ảnh…</span></div>
+        <div class="sc-controls">
+          <div class="sc-templates" role="group" aria-label="Chọn mẫu thiết kế">
+            ${formats.map(([key, name, hint]) => `<button type="button" data-sc-template="${key}" aria-pressed="${key === 'square'}"><i aria-hidden="true"></i><span><b>${name}</b><small>${hint}</small></span></button>`).join('')}
+          </div>
+          <p id="sc-warning" role="status" hidden></p>
+          <a id="sc-dl-btn" class="btn btn-primary btn-lg" aria-disabled="true">Đang tạo PNG…</a>
+        </div>
+      </div>`, 'modal-studio');
+
     const wrap = document.getElementById('sc-preview-wrap');
-    if (!wrap) return;
-    if (!dataUrl) {
-      wrap.innerHTML = `<p class="text-muted">Không xuất được ảnh do ảnh gốc chặn CORS. Bạn hãy dùng ảnh tải trực tiếp lên Supabase để xuất PNG.</p>`;
-      return;
+    const warning = document.getElementById('sc-warning');
+    const download = document.getElementById('sc-dl-btn');
+    const buttons = document.querySelectorAll('[data-sc-template]');
+    const cover = listing.images?.[0];
+    let template = 'square', image, version = 0, url;
+    function release() {
+      if (url) URL.revokeObjectURL(url);
+      url = null;
     }
-    const fileName = `chimcanhmienbac-${(listing.code || 'tin').toLowerCase()}.png`;
-    wrap.innerHTML = `
-      <img src="${dataUrl}" alt="Ảnh đăng Zalo/FB" style="width:100%;max-width:420px;margin:0 auto;border-radius:14px;border:1px solid var(--border);box-shadow:var(--shadow-card);" />
-      <div class="flex-gap mt-3" style="justify-content:center;">
-        <a href="${dataUrl}" download="${esc(fileName)}" class="btn btn-primary btn-lg" id="sc-dl-btn">${ic('upload', 16)} Tải ảnh PNG (1080×1080)</a>
-      </div>
-      <small class="text-muted" style="display:block;margin-top:8px;">Tải về xong có thể gửi thẳng vào Zalo, nhóm Facebook hoặc đăng Story.</small>
-    `;
-    document.getElementById('sc-dl-btn')?.addEventListener('click', () => {
-      showToast('Đã tải ảnh đăng Zalo / Facebook!', 'success');
+    // The shared shell clears/replaces modal contents on close or navigation.
+    const observer = new MutationObserver(() => {
+      if (!wrap.isConnected) { release(); observer.disconnect(); }
     });
+    observer.observe(wrap.closest('.modal'), { childList: true });
+    function warn(text) {
+      warning.hidden = false;
+      warning.textContent = text;
+    }
+    async function render() {
+      const current = ++version;
+      release();
+      download.removeAttribute('href');
+      download.setAttribute('aria-disabled', 'true');
+      download.textContent = 'Đang tạo PNG…';
+      try {
+        const canvas = draw(template, data, image);
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', `Ảnh xem trước: ${data.title}, ${data.price}`);
+        wrap.replaceChildren(canvas);
+        const blob = await png(canvas);
+        if (current !== version || !wrap.isConnected) return;
+        url = URL.createObjectURL(blob);
+        download.href = url;
+        download.download = `chimcanhmienbac-${listing.code || 'tin'}-${template}.png`;
+        download.removeAttribute('aria-disabled');
+        download.textContent = `Tải PNG · ${canvas.width} × ${canvas.height}`;
+      } catch {
+        if (current !== version || !wrap.isConnected) return;
+        if (image) {
+          // Never reuse a possibly tainted canvas.
+          image = null;
+          warn('Không thể xuất ảnh gốc (CORS). Đang dùng mẫu chữ không có ảnh.');
+          return render();
+        }
+        wrap.textContent = 'Không tạo được ảnh xem trước.';
+        download.textContent = 'Không thể tải PNG';
+        warn('Trình duyệt không thể xuất PNG. Vui lòng thử lại trên trình duyệt khác.');
+      }
+    }
+    buttons.forEach(btn => btn.addEventListener('click', () => {
+      if (template === btn.dataset.scTemplate) return;
+      template = btn.dataset.scTemplate;
+      buttons.forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
+      if (image !== undefined) render();
+    }));
+    download.addEventListener('click', () => { if (url) showToast('Đang tải ảnh PNG…', 'success'); });
+    image = await loadCover(cover);
+    if (!wrap.isConnected) return;
+    if (!image) warn(cover ? 'Không tải được ảnh gốc (lỗi mạng hoặc CORS). Mẫu tải về chỉ có chữ và biểu trưng.' : 'Tin chưa có ảnh. Mẫu tải về chỉ có chữ và biểu trưng.');
+    await render();
   }
 
   window.CCMBShareCard = { openShareCardModal };
