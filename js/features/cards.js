@@ -1,5 +1,5 @@
 // Cards, media and delegated actions shared by all public views.
-window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, openAuthModal, openConfirmModal, copyText, render }) {
+window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModal, openAuthModal, openConfirmModal, copyText, render }) {
   function buildInquiryMessage(l) {
     const st = S.getState();
     const contactName = st.settings.contact.contact_name || 'Ms Phượng';
@@ -102,11 +102,15 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, openAuthM
         <div class="lcard-loc">${ic('mapPin',14)} <span>${esc(area || 'Miền Bắc')}</span></div>
             ${isAdminEdit ? `
               <div class="admin-inline-bar">
+                <div class="admin-status-pills" role="group" aria-label="Đổi trạng thái nhanh">
+                  <button type="button" class="admin-status-pill ${l.status === 'APPROVED' ? 'is-active is-ok' : ''}" data-adm-status="${esc(l.id)}" data-next-status="APPROVED" ${l.status === 'APPROVED' ? 'disabled aria-pressed="true"' : 'aria-pressed="false"'}>Còn hàng</button>
+                  <button type="button" class="admin-status-pill ${l.status === 'RESERVED' ? 'is-active is-warn' : ''}" data-adm-status="${esc(l.id)}" data-next-status="RESERVED" ${l.status === 'RESERVED' ? 'disabled aria-pressed="true"' : 'aria-pressed="false"'}>Đã cọc</button>
+                  <button type="button" class="admin-status-pill ${l.status === 'SOLD' ? 'is-active is-muted' : ''}" data-adm-status="${esc(l.id)}" data-next-status="SOLD" ${l.status === 'SOLD' ? 'disabled aria-pressed="true"' : 'aria-pressed="false"'}>Đã bán</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" data-adm-price="${esc(l.id)}">${ic('edit', 13)} Giá</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-edit="${esc(l.id)}">${ic('edit', 13)} Sửa</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-clone="${esc(l.id)}">${ic('copy', 13)} Nhân bản</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${ic('pin', 13)} ${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
-                <button type="button" class="btn btn-sm btn-outline" data-adm-reserve="${esc(l.id)}" data-status="${esc(l.status)}">${l.status === 'RESERVED' ? 'Hủy cọc' : 'Đã cọc'}</button>
-                <button type="button" class="btn btn-sm btn-outline" data-adm-sold="${esc(l.id)}" data-status="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-hide="${esc(l.id)}" data-status="${esc(l.status)}">${ic(l.status === 'HIDDEN' ? 'eye' : 'eyeOff', 13)} ${l.status === 'HIDDEN' ? 'Hiện' : 'Ẩn'}</button>
                 <button type="button" class="btn btn-sm btn-danger" data-adm-del="${esc(l.id)}" data-title="${esc(l.title)}">${ic('trash', 13)} Xóa</button>
               </div>
@@ -124,7 +128,7 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, openAuthM
 
   function bindCardActions(scope) {
     bindImageStates(scope);
-    window.CCMBInlineEdit.bindCardAdminActions(scope, { S, openConfirmModal, showToast, rerender: render });
+    window.CCMBInlineEdit.bindCardAdminActions(scope, { S, openModal, closeModal, openConfirmModal, showToast, rerender: render });
   }
 
   // One listener also covers pagination and duplicate cards in the featured rail.

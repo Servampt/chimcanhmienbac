@@ -352,7 +352,27 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: flex; flex-wrap: wrap; gap: 5px;
   padding-top: 8px; margin-top: 6px;
   border-top: 1px dashed var(--border-strong);
+  min-width: 0;
 }
+.admin-status-pills {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px; width: 100%; margin-bottom: 2px;
+}
+.admin-status-pill {
+  appearance: none; cursor: pointer;
+  min-height: 30px; padding: 3px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text-muted);
+  font-size: 0.7rem; font-weight: 700; line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.admin-status-pill:hover:not(:disabled) { border-color: var(--primary-mid); color: var(--primary); }
+.admin-status-pill.is-active { cursor: default; }
+.admin-status-pill.is-active.is-ok { background: var(--primary); border-color: var(--primary); color: #fff; }
+.admin-status-pill.is-active.is-warn { background: #d97706; border-color: #d97706; color: #fff; }
+.admin-status-pill.is-active.is-muted { background: #475569; border-color: #475569; color: #fff; }
 
 /* ---------- Badges ---------- */
 .badge {

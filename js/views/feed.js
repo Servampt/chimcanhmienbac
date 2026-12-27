@@ -1,5 +1,5 @@
 // Home feed: the drawer edits a private draft until the visitor applies it.
-window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, showToast,
+window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, showToast, copyText,
   renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker }) {
   const PAGE_SIZE = 20;
   const defaults = {
@@ -226,7 +226,11 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     byId('fc-sort').value = feed.sort;
     root.querySelectorAll('[data-vmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vmode === feed.viewMode)));
     syncControls(byId('mf-bar'), feed);
-    byId('mf-active').innerHTML = count ? `${chips(feed)}<button type="button" id="fc-clear-btn">Xóa bộ lọc</button>` : '';
+    const activeSpecies = feed.species_id ? st.species.find(sp => sp.id === feed.species_id) : null;
+    const copySpeciesBtn = activeSpecies
+      ? `<button type="button" id="mf-copy-species-link" data-species-key="${esc(activeSpecies.slug || activeSpecies.id)}">${ic('copy', 14)}<span>Copy link loài</span></button>`
+      : '';
+    byId('mf-active').innerHTML = count ? `${chips(feed)}${copySpeciesBtn}<button type="button" id="fc-clear-btn">Xóa bộ lọc</button>` : '';
     results(st, list, loading);
   }
 
@@ -263,6 +267,11 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
       if (!button) return;
       const { mfRemove, vmode } = button.dataset;
       if (button.matches('#fc-clear-btn, #empty-clear-filter')) apply({ ...defaults, sort: 'newest' });
+      else if (button.matches('#mf-copy-species-link')) {
+        const key = button.dataset.speciesKey;
+        const url = `${location.origin}/share?species=${encodeURIComponent(key)}`;
+        copyText(url, 'Đã copy link loài — dán gửi khách qua Zalo!');
+      }
       else if (mfRemove) apply({ ...feed, [mfRemove]: defaults[mfRemove] });
       else if (vmode && vmode !== feed.viewMode) {
         feed.viewMode = vmode;

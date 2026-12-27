@@ -31,6 +31,11 @@ function isUuid(raw) {
   return /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(raw);
 }
 
+function isValidSlugOrId(raw) {
+  if (!raw || raw.length > 64) return false;
+  return /^[A-Za-z0-9_-]{1,64}$/.test(raw);
+}
+
 function safePublicUrl(u, fallback) {
   const s = String(u || '').trim();
   if (/^https?:\/\//i.test(s)) return s;
@@ -47,76 +52,127 @@ export default async function handler(req, res) {
   const origin = `${proto}://${host}`;
   const fallbackImage = `${origin}/assets/og-cover.png`;
 
-  const rawId = String(req.query?.id || '').trim();
-  let listing = null;
+  const supabaseUrl = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const anonKey = String(process.env.SUPABASE_ANON_KEY || '').trim();
+  const sbHeaders = anonKey ? { apikey: anonKey, Authorization: `Bearer ${anonKey}` } : null;
 
-  if (isValidIdOrCode(rawId)) {
-    const supabaseUrl = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-    const anonKey = String(process.env.SUPABASE_ANON_KEY || '').trim();
-    if (supabaseUrl && anonKey) {
-      try {
-        const filterCol = isUuid(rawId) ? 'id' : 'code';
-        const qUrl = `${supabaseUrl}/rest/v1/listings?${filterCol}=eq.${encodeURIComponent(rawId)}&status=in.(APPROVED,RESERVED,SOLD)&select=id,code,title,price,price_negotiable,status,province,district,images,species(name),accessory_categories(name)&limit=1`;
-        const resp = await fetch(qUrl, {
-          headers: {
-            apikey: anonKey,
-            Authorization: `Bearer ${anonKey}`
-          }
-        });
-        if (resp.ok) {
-          const rows = await resp.json();
-          if (Array.isArray(rows) && rows[0]) listing = rows[0];
-        }
-      } catch {
-        listing = null;
+  const rawId = String(req.query?.id || '').trim();
+  const rawSpecies = String(req.query?.species || '').trim();
+  let listing = null;
+  let speciesInfo = null;
+
+  if (isValidIdOrCode(rawId) && supabaseUrl && sbHeaders) {
+    try {
+      const filterCol = isUuid(rawId) ? 'id' : 'code';
+      const qUrl = `${supabaseUrl}/rest/v1/listings?${filterCol}=eq.${encodeURIComponent(rawId)}&status=in.(APPROVED,RESERVED,SOLD)&select=id,code,title,price,price_negotiable,status,province,district,images,species(name),accessory_categories(name)&limit=1`;
+      const resp = await fetch(qUrl, { headers: sbHeaders });
+      if (resp.ok) {
+        const rows = await resp.json();
+        if (Array.isArray(rows) && rows[0]) listing = rows[0];
       }
+    } catch {
+      listing = null;
+    }
+  } else if (!rawId && isValidSlugOrId(rawSpecies) && supabaseUrl && sbHeaders) {
+    try {
+      const spCol = isUuid(rawSpecies) ? 'id' : 'slug';
+      const spUrl = `${supabaseUrl}/rest/v1/species?${spCol}=eq.${encodeURIComponent(rawSpecies)}&select=id,name,slug,image_url&limit=1`;
+      const spResp = await fetch(spUrl, { headers: sbHeaders });
+      if (spResp.ok) {
+        const spRows = await spResp.json();
+        if (Array.isArray(spRows) && spRows[0]) {
+          const sp = spRows[0];
+          let count = 0;
+          let coverImage = '';
+          const lstUrl = `${supabaseUrl}/rest/v1/listings?species_id=eq.${encodeURIComponent(sp.id)}&status=in.(APPROVED,RESERVED)&select=id,images&order=is_pinned.desc,created_at.desc&limit=12`;
+          const lstResp = await fetch(lstUrl, {
+            headers: { ...sbHeaders, Prefer: 'count=exact' }
+          });
+          if (lstResp.ok) {
+            const range = String(lstResp.headers.get('content-range') || '');
+            const totalMatch = range.match(/\/(\d+)$/);
+            const lstRows = await lstResp.json();
+            if (Array.isArray(lstRows)) {
+              count = totalMatch ? Number(totalMatch[1]) : lstRows.length;
+              for (const row of lstRows) {
+                const candidate = Array.isArray(row?.images) ? row.images[0] : '';
+                if (/^https?:\/\//i.test(String(candidate || '').trim())) {
+                  coverImage = String(candidate).trim();
+                  break;
+                }
+              }
+            }
+          }
+          speciesInfo = { ...sp, count, coverImage };
+        }
+      }
+    } catch {
+      speciesInfo = null;
     }
   }
 
-  const statusSuffix = listing?.status === 'RESERVED'
-    ? ' [Đã cọc]'
-    : listing?.status === 'SOLD'
-      ? ' [Đã bán]'
-      : '';
+  let ogTitle = 'chimcanhmienbac — Chim Cảnh Miền Bắc';
+  let ogDesc = 'Chợ mua bán & giao lưu chim cảnh, phụ kiện tại Hà Nội và Miền Bắc. Liên hệ Zalo Ms Phượng: 0985290542.';
+  let ogImage = fallbackImage;
+  let targetPath = '/#/';
+  let shareUrl = `${origin}/`;
+  let ctaLabel = 'Mở xem tin ngay';
+  let jsonLd = '';
 
-  const ogTitle = listing
-    ? `${listing.title}${statusSuffix} — ${formatPriceVND(listing.price, listing.price_negotiable)}`
-    : 'chimcanhmienbac — Chim Cảnh Miền Bắc';
+  if (listing) {
+    const statusSuffix = listing.status === 'RESERVED'
+      ? ' [Đã cọc]'
+      : listing.status === 'SOLD'
+        ? ' [Đã bán]'
+        : '';
+    ogTitle = `${listing.title}${statusSuffix} — ${formatPriceVND(listing.price, listing.price_negotiable)}`;
+    const spName = listing.species?.name || listing.accessory_categories?.name || '';
+    const locStr = [listing.district, listing.province].filter(Boolean).join(', ');
+    ogDesc = [spName, locStr, 'Liên hệ Zalo Ms Phượng: 0985290542'].filter(Boolean).join(' • ');
+    const firstImg = Array.isArray(listing.images) ? listing.images[0] : '';
+    ogImage = safePublicUrl(firstImg, fallbackImage);
+    targetPath = `/#/tin/${encodeURIComponent(listing.id)}`;
+    shareUrl = `${origin}/share?id=${encodeURIComponent(listing.id)}`;
 
-  const spName = listing?.species?.name || listing?.accessory_categories?.name || '';
-  const locStr = listing ? [listing.district, listing.province].filter(Boolean).join(', ') : 'Hà Nội & Miền Bắc';
-  const ogDesc = listing
-    ? [spName, locStr, 'Liên hệ Zalo Ms Phượng: 0985290542'].filter(Boolean).join(' • ')
-    : 'Chợ mua bán & giao lưu chim cảnh, phụ kiện tại Hà Nội và Miền Bắc. Liên hệ Zalo Ms Phượng: 0985290542.';
+    const availMap = {
+      APPROVED: 'https://schema.org/InStock',
+      RESERVED: 'https://schema.org/LimitedAvailability',
+      SOLD: 'https://schema.org/OutOfStock'
+    };
+    jsonLd = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: listing.title,
+      description: ogDesc,
+      image: [ogImage],
+      sku: listing.code || listing.id,
+      brand: { '@type': 'Brand', name: 'chimcanhmienbac' },
+      offers: {
+        '@type': 'Offer',
+        url: shareUrl,
+        priceCurrency: 'VND',
+        price: listing.price && Number(listing.price) > 0 ? Number(listing.price) : undefined,
+        availability: availMap[listing.status] || 'https://schema.org/InStock',
+        seller: { '@type': 'Person', name: 'Ms Phượng', telephone: '0985290542' }
+      }
+    }).replace(/</g, '\\u003c');
+  } else if (speciesInfo) {
+    const countLabel = speciesInfo.count > 0 ? ` (${speciesInfo.count} tin)` : '';
+    ogTitle = `${speciesInfo.name}${countLabel} — chimcanhmienbac`;
+    ogDesc = speciesInfo.count > 0
+      ? `Hiện có ${speciesInfo.count} tin ${speciesInfo.name} đang bán/đã cọc tại Hà Nội & Miền Bắc. Liên hệ Zalo Ms Phượng: 0985290542.`
+      : `Xem các tin ${speciesInfo.name} tuyển chọn tại Hà Nội & Miền Bắc. Liên hệ Zalo Ms Phượng: 0985290542.`;
+    ogImage = safePublicUrl(speciesInfo.coverImage || speciesInfo.image_url, fallbackImage);
+    targetPath = `/#/?species=${encodeURIComponent(speciesInfo.id)}`;
+    shareUrl = `${origin}/share?species=${encodeURIComponent(speciesInfo.slug || speciesInfo.id)}`;
+    ctaLabel = `Xem tin ${speciesInfo.name}`;
+  } else if (!rawId && isValidSlugOrId(rawSpecies)) {
+    targetPath = `/#/?species=${encodeURIComponent(rawSpecies)}`;
+    shareUrl = `${origin}/share?species=${encodeURIComponent(rawSpecies)}`;
+    ctaLabel = 'Mở xem danh mục chim';
+  }
 
-  const firstImg = Array.isArray(listing?.images) ? listing.images[0] : '';
-  const ogImage = safePublicUrl(firstImg, fallbackImage);
-  const targetPath = listing ? `/#/tin/${encodeURIComponent(listing.id)}` : '/#/';
   const targetUrl = `${origin}${targetPath}`;
-  const shareUrl = listing ? `${origin}/share?id=${encodeURIComponent(listing.id)}` : `${origin}/`;
-
-  const availMap = {
-    APPROVED: 'https://schema.org/InStock',
-    RESERVED: 'https://schema.org/LimitedAvailability',
-    SOLD: 'https://schema.org/OutOfStock'
-  };
-  const jsonLd = listing ? JSON.stringify({
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: listing.title,
-    description: ogDesc,
-    image: [ogImage],
-    sku: listing.code || listing.id,
-    brand: { '@type': 'Brand', name: 'chimcanhmienbac' },
-    offers: {
-      '@type': 'Offer',
-      url: shareUrl,
-      priceCurrency: 'VND',
-      price: listing.price && Number(listing.price) > 0 ? Number(listing.price) : undefined,
-      availability: availMap[listing.status] || 'https://schema.org/InStock',
-      seller: { '@type': 'Person', name: 'Ms Phượng', telephone: '0985290542' }
-    }
-  }).replace(/</g, '\\u003c') : '';
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
@@ -145,7 +201,7 @@ export default async function handler(req, res) {
   <main style="max-width:460px;background:#fff;border:1px solid #e2e7e0;border-radius:16px;padding:24px;box-shadow:0 8px 24px rgba(0,0,0,.06);">
     <h1 style="font-size:1.15rem;margin:0 0 8px;color:#1a4f35;">${escHtml(ogTitle)}</h1>
     <p style="font-size:0.9rem;color:#4f5e56;margin:0 0 16px;">${escHtml(ogDesc)}</p>
-    <a href="${escHtml(targetPath)}" style="display:inline-block;background:#1a4f35;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px;">Mở xem tin ngay</a>
+    <a href="${escHtml(targetPath)}" style="display:inline-block;background:#1a4f35;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px;">${escHtml(ctaLabel)}</a>
   </main>
   <script>window.location.replace(${JSON.stringify(targetUrl)});</script>
 </body>

@@ -15,6 +15,67 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function backupDateStamp() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function downloadFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function csvCell(val) {
+    const s = String(val ?? '');
+    if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  }
+
+  function buildListingsCsv(rows) {
+    const headers = [
+      'Mã tin', 'Tiêu đề', 'Loại', 'Loài / Danh mục', 'Trạng thái',
+      'Giá (VNĐ)', 'Thương lượng', 'Khu vực', 'Người đăng', 'Ghim',
+      'Lượt xem', 'Lượt bấm LH', 'Ngày tạo', 'Link chia sẻ', 'Ghi chú nội bộ'
+    ];
+    const origin = location.origin;
+    const statusLbl = window.CCMB_LABELS?.status || {};
+    const lines = [headers.map(csvCell).join(',')];
+    rows.forEach((l) => {
+      const cat = l.species?.name || l.accessory_categories?.name || '';
+      const area = [l.district, l.province].filter(Boolean).join(', ');
+      const seller = l.seller_type === 'SHOP' ? 'Shop chính chủ' : (l.profiles?.full_name || 'Cá nhân');
+      const row = [
+        l.code || l.id || '',
+        l.title || '',
+        l.item_type === 'ACCESSORY' ? 'Phụ kiện' : 'Chim cảnh',
+        cat,
+        statusLbl[l.status] || l.status || '',
+        l.price ?? '',
+        l.price_negotiable ? 'Có' : 'Không',
+        area,
+        seller,
+        l.is_pinned ? 'Có' : 'Không',
+        l.view_count ?? 0,
+        typeof l.contact_clicks === 'number' ? l.contact_clicks : '',
+        l.created_at ? new Date(l.created_at).toLocaleString('vi-VN') : '',
+        l.id ? `${origin}/share?id=${encodeURIComponent(l.id)}` : '',
+        l.admin_note || ''
+      ];
+      lines.push(row.map(csvCell).join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
   function render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal }) {
     const st = S.getState();
     if (!st.user?.id || st.user.role !== 'ADMIN') {
@@ -104,12 +165,47 @@
           <div class="stat-card"><div class="stat-icon green">🐦</div><div><div class="val tabular">${st.species.length}</div><div class="lbl">Loài chim</div></div></div>
         </div>
         <div class="card-panel mt-3">
+          <h3>Sao lưu dữ liệu</h3>
+          <p class="text-muted mt-1 mb-2">
+            Tải bản sao dữ liệu hiện có về máy (chỉ Admin). File CSV đã kèm UTF-8 BOM để mở tiếng Việt chuẩn trên Excel.
+          </p>
+          <div class="flex-gap" style="flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="adm-export-json">Tải JSON (${allListings.length} tin)</button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-export-csv">Tải CSV danh sách tin</button>
+          </div>
+        </div>
+        <div class="card-panel mt-3">
           <h3>Mẹo quản trị nhanh</h3>
           <p class="text-muted mt-1" style="margin-bottom:0;">
-            Bật <strong>Sửa trực tiếp</strong> ở góc trên để sửa tiêu đề, slogan, thông báo đỉnh, thêm loài chim hoặc ghim / đánh dấu đã bán / xóa tin ngay trên Trang chủ.
+            Bật <strong>Sửa trực tiếp</strong> ở góc trên để sửa tiêu đề, slogan, thông báo đỉnh, thêm loài chim hoặc đổi trạng thái / sửa giá / ghim / xóa tin ngay trên Trang chủ.
           </p>
         </div>
       `;
+      document.getElementById('adm-export-json')?.addEventListener('click', () => {
+        if (S.getState().user?.role !== 'ADMIN') return;
+        const cur = S.getState();
+        const payload = {
+          exported_at: new Date().toISOString(),
+          source: 'chimcanhmienbac',
+          listings: cur.adminListings.length ? cur.adminListings : cur.listings,
+          species: cur.species,
+          accessory_categories: cur.accessoryCategories,
+          locations: cur.locations,
+          site_settings: cur.settings,
+          customer_feedbacks: cur.adminFeedbacks.length ? cur.adminFeedbacks : cur.feedbacks
+        };
+        const filename = `chimcanhmienbac-backup-${backupDateStamp()}.json`;
+        downloadFile(JSON.stringify(payload, null, 2), filename, 'application/json;charset=utf-8');
+        showToast(`Đã tải ${filename}`, 'success');
+      });
+      document.getElementById('adm-export-csv')?.addEventListener('click', () => {
+        if (S.getState().user?.role !== 'ADMIN') return;
+        const cur = S.getState();
+        const rows = cur.adminListings.length ? cur.adminListings : cur.listings;
+        const filename = `chimcanhmienbac-listings-${backupDateStamp()}.csv`;
+        downloadFile(buildListingsCsv(rows), filename, 'text/csv;charset=utf-8');
+        showToast(`Đã tải ${filename}`, 'success');
+      });
     } else if (activeTab === 'listings') {
       const filtered = allListings.filter((l) => {
         if (listingFilter.status && l.status !== listingFilter.status) return false;

@@ -105,19 +105,113 @@
     });
   }
 
-  function bindCardAdminActions(scope, { S, openConfirmModal, showToast, rerender }) {
+  function openQuickPriceModal({ S, openModal, closeModal, showToast, rerender, listing }) {
+    if (S.getState().user?.role !== 'ADMIN' || !listing) return;
+    const isNeg = Boolean(listing.price_negotiable);
+    openModal(`
+      <div class="modal-head">
+        <h3 class="inline-icon-btn">${ic('edit', 17)} Sửa giá nhanh</h3>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
+      </div>
+      <p class="text-muted" style="margin:0 0 12px;font-size:0.86rem;"><strong>${esc(listing.title)}</strong></p>
+      <form id="ie-price-form">
+        <div class="field mb-2">
+          <label for="ie-price-input">Giá bán (VNĐ)</label>
+          <input id="ie-price-input" type="number" min="0" step="1000" inputmode="numeric" class="input tabular" name="price" value="${listing.price ? esc(listing.price) : ''}" placeholder="VD: 1200000" ${isNeg ? 'disabled' : ''} />
+        </div>
+        <label class="checkbox-row mb-3">
+          <input type="checkbox" id="ie-price-neg" name="price_negotiable" ${isNeg ? 'checked' : ''} />
+          Giá thương lượng / Liên hệ
+        </label>
+        <div class="flex-gap">
+          <button type="button" class="btn btn-outline" data-close-modal>Hủy</button>
+          <button type="submit" class="btn btn-primary" style="flex:1;">Lưu giá mới</button>
+        </div>
+      </form>
+    `);
+    const priceInput = document.getElementById('ie-price-input');
+    const negCheck = document.getElementById('ie-price-neg');
+    negCheck.addEventListener('change', () => {
+      priceInput.disabled = negCheck.checked;
+      if (negCheck.checked) priceInput.value = '';
+    });
+    document.getElementById('ie-price-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (S.getState().user?.role !== 'ADMIN') return;
+      const neg = Boolean(negCheck.checked);
+      const rawVal = priceInput.value.trim();
+      const numVal = rawVal === '' ? null : Number(rawVal);
+      if (!neg && numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) {
+        return showToast('Vui lòng nhập giá hợp lệ (>= 0).', 'error');
+      }
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      const patch = {
+        price_negotiable: neg,
+        price: neg || numVal === null || numVal === 0 ? null : Math.round(numVal)
+      };
+      const res = await S.patchListing(listing.id, patch);
+      btn.disabled = false;
+      if (!res.ok) return showToast(res.message || 'Không lưu được giá mới.', 'error');
+      closeModal();
+      showToast('Đã cập nhật giá bán!', 'success');
+      rerender();
+    });
+  }
+
+  function bindCardAdminActions(scope, { S, openModal, closeModal, openConfirmModal, showToast, rerender }) {
+    if (S.getState().user?.role !== 'ADMIN') return;
+    const findListing = (id) => {
+      const st = S.getState();
+      return st.adminListings.find((x) => x.id === id) || st.listings.find((x) => x.id === id) || st.myListings.find((x) => x.id === id);
+    };
+    const statusLabelMap = {
+      APPROVED: 'Còn hàng',
+      RESERVED: 'Đã cọc',
+      SOLD: 'Đã bán'
+    };
+
+    scope.querySelectorAll('[data-adm-status]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
+        const id = btn.getAttribute('data-adm-status');
+        const next = btn.getAttribute('data-next-status');
+        if (!statusLabelMap[next]) return;
+        btn.disabled = true;
+        const res = await S.patchListing(id, { status: next });
+        if (!res.ok) {
+          btn.disabled = false;
+          return showToast(res.message || 'Không đổi được trạng thái.', 'error');
+        }
+        showToast(`Đã chuyển sang "${statusLabelMap[next]}".`, 'success');
+        rerender();
+      });
+    });
+
+    scope.querySelectorAll('[data-adm-price]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
+        const listing = findListing(btn.getAttribute('data-adm-price'));
+        if (!listing || typeof openModal !== 'function') return;
+        openQuickPriceModal({ S, openModal, closeModal, showToast, rerender, listing });
+      });
+    });
+
     scope.querySelectorAll('[data-adm-edit]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
         location.hash = `#/sua-tin/${btn.getAttribute('data-adm-edit')}`;
       });
     });
     scope.querySelectorAll('[data-adm-clone]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
         const id = btn.getAttribute('data-adm-clone');
-        const st = S.getState();
-        const src = st.adminListings.find((x) => x.id === id) || st.listings.find((x) => x.id === id) || st.myListings.find((x) => x.id === id);
+        const src = findListing(id);
         if (!src) return;
         S.setCloneDraft(src);
         showToast('Đã sao chép thông tin sang form đăng tin mới (chưa tự đăng).', 'info');
@@ -127,6 +221,7 @@
     scope.querySelectorAll('[data-adm-pin]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
         const id = btn.getAttribute('data-adm-pin');
         const next = btn.getAttribute('data-pinned') !== '1';
         const res = await S.patchListing(id, { is_pinned: next });
@@ -134,29 +229,10 @@
         if (res.ok) rerender();
       });
     });
-    scope.querySelectorAll('[data-adm-reserve]').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const id = btn.getAttribute('data-adm-reserve');
-        const next = btn.getAttribute('data-status') === 'RESERVED' ? 'APPROVED' : 'RESERVED';
-        const res = await S.patchListing(id, { status: next });
-        showToast(res.ok ? (next === 'RESERVED' ? 'Đã chuyển sang Đã cọc / Đang giữ.' : 'Đã mở bán lại.') : res.message, res.ok ? 'success' : 'error');
-        if (res.ok) rerender();
-      });
-    });
-    scope.querySelectorAll('[data-adm-sold]').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const id = btn.getAttribute('data-adm-sold');
-        const next = btn.getAttribute('data-status') === 'SOLD' ? 'APPROVED' : 'SOLD';
-        const res = await S.patchListing(id, { status: next });
-        showToast(res.ok ? (next === 'SOLD' ? 'Đã đánh dấu Đã bán.' : 'Đã mở bán lại.') : res.message, res.ok ? 'success' : 'error');
-        if (res.ok) rerender();
-      });
-    });
     scope.querySelectorAll('[data-adm-hide]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
         const id = btn.getAttribute('data-adm-hide');
         const next = btn.getAttribute('data-status') === 'HIDDEN' ? 'APPROVED' : 'HIDDEN';
         const res = await S.patchListing(id, { status: next });
@@ -167,6 +243,7 @@
     scope.querySelectorAll('[data-adm-del]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
         const id = btn.getAttribute('data-adm-del');
         const title = btn.getAttribute('data-title') || 'tin này';
         openConfirmModal({
@@ -187,6 +264,7 @@
   window.CCMBInlineEdit = {
     openBrandQuickEdit,
     openSpeciesQuickModal,
+    openQuickPriceModal,
     bindCardAdminActions
   };
 })();
