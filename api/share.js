@@ -95,6 +95,29 @@ export default async function handler(req, res) {
   const targetUrl = `${origin}${targetPath}`;
   const shareUrl = listing ? `${origin}/share?id=${encodeURIComponent(listing.id)}` : `${origin}/`;
 
+  const availMap = {
+    APPROVED: 'https://schema.org/InStock',
+    RESERVED: 'https://schema.org/LimitedAvailability',
+    SOLD: 'https://schema.org/OutOfStock'
+  };
+  const jsonLd = listing ? JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: listing.title,
+    description: ogDesc,
+    image: [ogImage],
+    sku: listing.code || listing.id,
+    brand: { '@type': 'Brand', name: 'chimcanhmienbac' },
+    offers: {
+      '@type': 'Offer',
+      url: shareUrl,
+      priceCurrency: 'VND',
+      price: listing.price && Number(listing.price) > 0 ? Number(listing.price) : undefined,
+      availability: availMap[listing.status] || 'https://schema.org/InStock',
+      seller: { '@type': 'Person', name: 'Ms Phượng', telephone: '0985290542' }
+    }
+  }).replace(/</g, '\\u003c') : '';
+
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
 
@@ -116,6 +139,7 @@ export default async function handler(req, res) {
   <meta name="twitter:description" content="${escHtml(ogDesc)}" />
   <meta name="twitter:image" content="${escHtml(ogImage)}" />
   <meta http-equiv="refresh" content="0;url=${escHtml(targetPath)}" />
+  ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f6f7f4;color:#18211c;display:grid;place-items:center;min-height:100vh;margin:0;padding:20px;text-align:center;">
   <main style="max-width:460px;background:#fff;border:1px solid #e2e7e0;border-radius:16px;padding:24px;box-shadow:0 8px 24px rgba(0,0,0,.06);">

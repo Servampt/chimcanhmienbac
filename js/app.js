@@ -38,6 +38,8 @@
     viewMode: localStorage.getItem('ccmb_view_mode') || 'list',
     showAllDistricts: false
   };
+  const FEED_PAGE_SIZE = 20;
+  let feedVisibleCount = FEED_PAGE_SIZE;
   let profileTab = 'my_listings';
   let isComposing = false;
   let searchTimer = null;
@@ -465,7 +467,7 @@
       <article class="lcard ${mode} ${l.is_pinned ? 'is-pinned' : ''}">
         <div class="lcard-media" data-open-listing="${esc(l.id)}">
           ${cover
-            ? `<img src="${esc(cover)}" alt="${esc(l.title)}" loading="lazy" decoding="async" />`
+            ? `<img src="${esc(cover)}" alt="${esc(l.title)}" class="img-fade" loading="lazy" decoding="async" />`
             : `<div class="media-placeholder">${ic(l.item_type === 'ACCESSORY' ? 'cage' : 'bird', 40)}</div>`}
           <div class="media-badges-top">
             ${l.is_pinned ? `<span class="pin-tag">${ic('star', 11)} Nổi bật</span>` : ''}
@@ -549,7 +551,30 @@
     });
   }
 
+  function bindImageStates(scope) {
+    if (!scope) return;
+    scope.querySelectorAll('img.img-fade').forEach((img) => {
+      if (img.complete) {
+        if (img.naturalWidth > 0) img.classList.add('is-loaded');
+        else img.classList.add('is-broken');
+      } else {
+        img.addEventListener('load', () => img.classList.add('is-loaded'), { once: true });
+        img.addEventListener('error', () => {
+          img.classList.add('is-broken');
+          const parent = img.parentElement;
+          if (parent && !parent.querySelector('.media-placeholder')) {
+            const ph = document.createElement('div');
+            ph.className = 'media-placeholder';
+            ph.innerHTML = ic('bird', 36);
+            parent.insertBefore(ph, img);
+          }
+        }, { once: true });
+      }
+    });
+  }
+
   function bindCardActions(scope) {
+    bindImageStates(scope);
     scope.querySelectorAll('[data-open-listing]').forEach((el) => {
       el.addEventListener('click', () => { location.hash = `#/tin/${el.getAttribute('data-open-listing')}`; });
     });
@@ -649,8 +674,10 @@
       return;
     }
 
-    const firstBatch = list.slice(0, 6);
-    const restBatch = list.slice(6);
+    const visibleList = list.slice(0, feedVisibleCount);
+    const remainCount = Math.max(0, list.length - visibleList.length);
+    const firstBatch = visibleList.slice(0, 6);
+    const restBatch = visibleList.slice(6);
     const cls = feed.viewMode === 'grid' ? 'listing-grid' : 'listing-list';
     const primarySpecies = st.species.filter((s) => s.is_active !== false && s.group_type === 'PRIMARY');
 
@@ -678,10 +705,21 @@
         </div>
       ` : ''}
       ${restBatch.length ? `<div class="${cls}">${restBatch.map((l) => renderCard(l, feed.viewMode)).join('')}</div>` : ''}
+      ${remainCount > 0 ? `
+        <div class="load-more-wrap">
+          <button type="button" class="btn btn-outline btn-lg" id="feed-load-more-btn">
+            Xem thêm ${Math.min(FEED_PAGE_SIZE, remainCount)} tin (còn ${remainCount} tin)
+          </button>
+        </div>
+      ` : ''}
       ${renderRecentSection()}
     `;
 
     bindCardActions(wrap);
+    document.getElementById('feed-load-more-btn')?.addEventListener('click', () => {
+      feedVisibleCount += FEED_PAGE_SIZE;
+      updateFeedListOnly();
+    });
     wireScrollRail(document.getElementById('mid-sp-rail'));
     wrap.querySelectorAll('[data-pick-sp]').forEach((b) => b.addEventListener('click', () => {
       feed.item_type = 'BIRD';
@@ -1186,9 +1224,19 @@
 
               <h1 style="margin:6px 0;font-size:1.32rem;line-height:1.35;">${esc(l.title)}</h1>
               <div class="lcard-price tabular" style="font-size:1.48rem;">${esc(S.formatVND(l.price, l.price_negotiable))}</div>
+              <div class="commit-chips">
+                <span class="commit-chip">${ic('play', 11)} Quay clip trước khi gửi</span>
+                <span class="commit-chip">${ic('truck', 12)} Hỗ trợ xe khách Miền Bắc</span>
+              </div>
               <div class="text-muted mt-1 inline-icon-btn" style="font-size:0.82rem;flex-wrap:wrap;">
                 ${ic('mapPin', 14)} ${esc([l.ward, l.district, l.province].filter(Boolean).join(', '))} • ${esc(S.timeAgo(l.created_at))} • <span class="tabular">${l.view_count || 0}</span> lượt xem
               </div>
+              ${(st.user?.role === 'ADMIN' && l.admin_note) ? `
+                <div class="admin-note-box mt-2">
+                  <strong>Ghi chú nội bộ (chỉ Admin thấy):</strong>
+                  <div style="white-space:pre-line;margin-top:2px;">${esc(l.admin_note)}</div>
+                </div>
+              ` : ''}
 
               <div class="spec-grid">
                 ${l.item_type === 'BIRD' ? `
@@ -1582,13 +1630,73 @@
     }
   }
 
+  function renderCareGuides() {
+    const guides = [
+      {
+        tag: 'Chăm sóc & Vào lửa',
+        title: 'Cách giữ phong độ & vào lửa cho Chào Mào tại nhà',
+        points: [
+          'Tắm nắng nhẹ buổi sáng 20–30 phút (trước 9h30), tránh nắng gắt buổi trưa.',
+          'Kết hợp cám ổn định + hoa quả tươi (chuối mốc, táo, cam) và mồi tươi vừa phải (cào cào, dế).',
+          'Giữ lịch nghỉ ngơi đều: trùm áo lồng chữ A từ khoảng 17h30–18h để chim ngủ sâu, giữ lực bền.'
+        ]
+      },
+      {
+        tag: 'Chọn lồng & Phụ kiện',
+        title: 'Kinh nghiệm chọn lồng & cầu đứng phù hợp từng loài',
+        points: [
+          'Chào mào, khướu: ưu tiên nan khít vừa phải, lồng thoáng để chim bay nhảy thoải mái, không kẹt đầu.',
+          'Hút mật, vành khuyên: chọn nan mảnh khít để chim không chui thoát, kèm cóng nước sạch thay mỗi ngày.',
+          'Cầu đứng nên dùng gỗ tự nhiên vừa chân (không quá trơn), vệ sinh khay phân 2–3 ngày/lần để ngừa bệnh đường hô hấp.'
+        ]
+      },
+      {
+        tag: 'Sau khi nhận chim',
+        title: 'Chăm chim mới về sau khi gửi xe khách Miền Bắc',
+        points: [
+          'Khi nhận chim, đặt nơi yên tĩnh, mở hé áo lồng để chim làm quen ánh sáng và nhiệt độ phòng 30–60 phút.',
+          'Cho uống nước sạch (có thể pha thêm điện giải nhẹ) và ăn đúng loại cám cũ chim đang quen.',
+          'Chưa vội phơi nắng mạnh hoặc kè chim lạ ngay ngày đầu; quay clip báo tình trạng cho Ms Phượng nếu cần tư vấn thêm.'
+        ]
+      }
+    ];
+    appEl.innerHTML = `
+      <section class="section">
+        <div class="container" style="max-width:960px;">
+          <div class="section-head">
+            <div>
+              <h2>Kinh nghiệm nuôi chim cảnh</h2>
+              <p>Tổng hợp hướng dẫn cơ bản từ <strong>chimcanhmienbac</strong> giúp anh em chăm chim khỏe, ổn định và bền lửa.</p>
+            </div>
+            <a href="#/" class="btn btn-outline btn-sm">Quay lại chợ chim</a>
+          </div>
+          <div class="guide-grid">
+            ${guides.map((g) => `
+              <article class="card-panel guide-card">
+                <span class="badge badge-shop mb-2">${esc(g.tag)}</span>
+                <h3>${esc(g.title)}</h3>
+                <ul>
+                  ${g.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}
+                </ul>
+              </article>
+            `).join('')}
+          </div>
+          <div class="card-panel mt-3" style="text-align:center;">
+            <p class="text-muted" style="margin:0 0 10px;">Cần tư vấn cám, lồng hoặc cách chăm riêng cho chú chim bạn đang nuôi?</p>
+            <a href="https://zalo.me/0985290542" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn Zalo Ms Phượng: 0985290542</a>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   let adminLoadPromise = null;
   function loadAdminPanel() {
     if (window.CCMBAdmin) return Promise.resolve(window.CCMBAdmin);
     if (adminLoadPromise) return adminLoadPromise;
     adminLoadPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'js/features/admin-panel.js?v=20261228-ccmb13';
+      s.src = 'js/features/admin-panel.js?v=20261228-ccmb14';
       s.onload = () => resolve(window.CCMBAdmin);
       s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
       document.head.appendChild(s);
@@ -1607,6 +1715,7 @@
 
     if (path === '/' || path === '') return renderHome();
     if (path === '/phu-kien') return renderAccessories();
+    if (path === '/kinh-nghiem') return renderCareGuides();
     if (path.startsWith('/tin/')) return renderDetail(path.replace('/tin/', ''));
     if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal, editListing: S.consumeCloneDraft() });
     if (path.startsWith('/sua-tin/')) {

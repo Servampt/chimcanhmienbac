@@ -144,6 +144,7 @@
                   <td style="max-width:260px;">
                     <strong>${esc(l.title)}</strong>
                     <div class="text-muted" style="font-size:0.78rem;">${esc(l.code || '')} • ${l.seller_type === 'SHOP' ? 'Shop chính chủ' : esc(l.profiles?.full_name || 'Cá nhân')}${l.is_pinned ? ' • 📌 Ghim' : ''}${l.comments_locked ? ' • 🔒 Khóa BL' : ''}</div>
+                    ${l.admin_note ? `<div class="admin-note-inline" title="${esc(l.admin_note)}">📝 ${esc(l.admin_note)}</div>` : ''}
                   </td>
                   <td>${l.item_type === 'BIRD' ? 'Chim' : 'Phụ kiện'}</td>
                   <td class="tabular"><strong>${esc(S.formatVND(l.price, l.price_negotiable))}</strong></td>
@@ -157,6 +158,7 @@
                       <button class="btn btn-sm btn-outline" data-cmlock="${esc(l.id)}" data-locked="${l.comments_locked ? '1' : '0'}">${l.comments_locked ? 'Mở BL' : 'Khóa BL'}</button>
                       <button class="btn btn-sm btn-outline" data-sold="${esc(l.id)}" data-st="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
                       <a class="btn btn-sm btn-outline" href="#/sua-tin/${esc(l.id)}">Sửa</a>
+                      <button class="btn btn-sm btn-outline" data-note="${esc(l.id)}">Ghi chú</button>
                       <button class="btn btn-sm btn-outline" data-clone="${esc(l.id)}">Nhân bản</button>
                       <button class="btn btn-sm btn-danger" data-del="${esc(l.id)}">Xóa</button>
                     </div>
@@ -213,6 +215,28 @@
         const next = b.getAttribute('data-st') === 'SOLD' ? 'APPROVED' : 'SOLD';
         await S.patchListing(b.getAttribute('data-sold'), { status: next });
         rerender();
+      }));
+      body.querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-note');
+        const src = allListings.find((x) => x.id === id);
+        if (!src) return;
+        openModal(`
+          <div class="modal-head"><h3>Ghi chú nội bộ: ${esc(src.code || '')}</h3><button class="icon-btn" type="button" data-close-modal>✕</button></div>
+          <p class="text-muted" style="margin-top:0;font-size:0.84rem;">Chỉ Admin mới xem được (VD: giá nhập, khách đang giữ cọc, ngày gửi xe).</p>
+          <form id="adm-note-form">
+            <textarea class="textarea mb-3" name="admin_note" rows="4" placeholder="Nhập ghi chú nội bộ...">${esc(src.admin_note || '')}</textarea>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Lưu ghi chú</button>
+          </form>
+        `);
+        document.getElementById('adm-note-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const note = String(new FormData(ev.target).get('admin_note') || '').trim();
+          const res = await S.patchListing(id, { admin_note: note });
+          if (!res.ok) return showToast(res.message || 'Không lưu được ghi chú.', 'error');
+          closeModal();
+          showToast('Đã lưu ghi chú nội bộ!', 'success');
+          rerender();
+        });
       }));
       body.querySelectorAll('[data-clone]').forEach((b) => b.addEventListener('click', () => {
         const id = b.getAttribute('data-clone');
@@ -462,7 +486,11 @@
             canvas.height = Math.round(img.height * scale);
             canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
             if (watermark && S.drawPhotoWatermark) S.drawPhotoWatermark(canvas);
-            canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Không nén được ảnh.')), 'image/jpeg', 0.78);
+            if (S.canvasToBestBlob) {
+              S.canvasToBestBlob(canvas, 0.8).then(resolve, reject);
+              return;
+            }
+            canvas.toBlob((blob) => blob ? resolve({ blob, ext: 'jpg' }) : reject(new Error('Không nén được ảnh.')), 'image/jpeg', 0.78);
           };
           img.src = reader.result;
         };
@@ -532,8 +560,8 @@
             const file = document.getElementById('fb-file').files?.[0];
             if (file) {
               const useWm = Boolean(document.getElementById('fb-watermark')?.checked);
-              const blob = await compressFb(file, useWm);
-              const up = await S.uploadFeedbackImage(blob, 'jpg');
+              const out = await compressFb(file, useWm);
+              const up = await S.uploadFeedbackImage(out.blob || out, out.ext || 'jpg');
               if (!up.ok) throw new Error(up.message || 'Không tải được ảnh feedback.');
               imgUrl = up.url;
             }

@@ -35,6 +35,20 @@
     return res;
   }
 
+  function canvasToBestBlob(canvas, quality = 0.8) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob && blob.type === 'image/webp') {
+          return resolve({ blob, ext: 'webp', preview: canvas.toDataURL('image/webp', 0.65) });
+        }
+        canvas.toBlob((jBlob) => {
+          if (!jBlob) return reject(new Error('Không nén được ảnh.'));
+          resolve({ blob: jBlob, ext: 'jpg', preview: canvas.toDataURL('image/jpeg', 0.65) });
+        }, 'image/jpeg', quality);
+      }, 'image/webp', quality);
+    });
+  }
+
   function drawPhotoWatermark(canvas) {
     if (!canvas || !canvas.width || !canvas.height) return;
     const ctx = canvas.getContext('2d');
@@ -401,6 +415,7 @@
         if (payload.status) row.status = payload.status;
         if (payload.seller_type) row.seller_type = payload.seller_type;
         if (typeof payload.is_pinned === 'boolean') row.is_pinned = payload.is_pinned;
+        if (typeof payload.admin_note === 'string') row.admin_note = payload.admin_note.trim();
       }
       const { data, error } = await sb.from('listings').update(row).eq('id', payload.id).select(LISTING_SELECT).single();
       if (error) return { ok: false, message: error.message };
@@ -411,7 +426,10 @@
     row.user_id = state.user.id;
     row.seller_type = isAdmin ? (payload.seller_type || 'SHOP') : 'PERSONAL';
     row.status = isAdmin ? (payload.status || (state.settings.posting.auto_publish_shop ? 'APPROVED' : 'PENDING')) : 'PENDING';
-    if (isAdmin) row.is_pinned = Boolean(payload.is_pinned);
+    if (isAdmin) {
+      row.is_pinned = Boolean(payload.is_pinned);
+      if (typeof payload.admin_note === 'string') row.admin_note = payload.admin_note.trim();
+    }
 
     const { data, error } = await sb.from('listings').insert(row).select(LISTING_SELECT).single();
     if (error) return { ok: false, message: error.message };
@@ -933,7 +951,7 @@
     setCloneDraft,
     consumeCloneDraft,
     signIn, signUp, signOut, updateProfile,
-    uploadListingImage, uploadListingVideo, uploadFeedbackImage, drawPhotoWatermark,
+    uploadListingImage, uploadListingVideo, uploadFeedbackImage, drawPhotoWatermark, canvasToBestBlob,
     saveListing, patchListing, deleteListing, incrementView,
     trackContactClick: (listingId, channel) => {
       if (!sb || !listingId || (channel !== 'zalo' && channel !== 'call')) return;

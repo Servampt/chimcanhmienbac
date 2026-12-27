@@ -25,9 +25,13 @@
           canvas.height = Math.round(img.height * scale);
           canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
           if (watermark && S?.drawPhotoWatermark) S.drawPhotoWatermark(canvas);
+          if (S?.canvasToBestBlob) {
+            S.canvasToBestBlob(canvas, quality).then(resolve, reject);
+            return;
+          }
           canvas.toBlob((blob) => {
             if (!blob) return reject(new Error('Không nén được ảnh.'));
-            resolve({ blob, preview: canvas.toDataURL('image/jpeg', 0.65) });
+            resolve({ blob, ext: 'jpg', preview: canvas.toDataURL('image/jpeg', 0.65) });
           }, 'image/jpeg', quality);
         };
         img.src = reader.result;
@@ -293,6 +297,10 @@
                     </label>
                   </div>
                 </div>
+                <div class="field mt-2">
+                  <label for="lf-admin-note">Ghi chú nội bộ (chỉ Admin thấy)</label>
+                  <textarea class="textarea" id="lf-admin-note" name="admin_note" rows="2" placeholder="VD: Giá nhập, tên khách đang giữ cọc, ngày hẹn gửi xe...">${esc(editListing?.admin_note || '')}</textarea>
+                </div>
               </div>
             ` : ''}
 
@@ -497,7 +505,7 @@
         if (m.url) {
           finalUrls.push(m.url);
         } else if (m.blob) {
-          const up = await S.uploadListingImage(m.blob, 'jpg');
+          const up = await S.uploadListingImage(m.blob, m.ext || 'jpg');
           if (up.ok && up.url) {
             finalUrls.push(up.url);
           } else {
@@ -536,6 +544,7 @@
         payload.seller_type = fd.get('seller_type') || 'SHOP';
         payload.status = fd.get('status') || 'APPROVED';
         payload.is_pinned = Boolean(form.querySelector('[name="is_pinned"]')?.checked);
+        payload.admin_note = String(fd.get('admin_note') || '').trim();
       }
 
       const res = await S.saveListing(payload);

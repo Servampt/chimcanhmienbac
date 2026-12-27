@@ -34,9 +34,8 @@ Website mua bán & giao lưu chim cảnh và phụ kiện tại Hà Nội & Mi�
 
 ## Tính năng cốt lõi
 - Trạng thái tin: `PENDING`, `APPROVED`, `RESERVED` (Đã cọc / Đang giữ), `SOLD`, `REJECTED`, `HIDDEN`.
-- Chốt đơn Zalo: link `/share?id=...` hiện ảnh thật từng con chim, form "Đặt tìm chim theo yêu cầu" gửi thẳng Zalo, hộp chính sách gửi xe Miền Bắc, mục "Khách đã nhận chim" (chỉ hiện khi có ảnh thật).
-- Bình luận ẩn danh: hỗ trợ cả thành viên lẫn khách chưa đăng nhập; che hoàn toàn `user_id`/tên/email/avatar phía PostgreSQL RPC, honeypot + cooldown 20s, công tắc `allow_anonymous_comments`.
-- Admin: `#/admin` (thêm tab `Feedback`, nút `Nhân bản` tin, tự dọn file Storage của tin/feedback khi xóa) + nút `Sửa trực tiếp`.
+- Chốt đơn & SEO: link `/share?id=...` kèm `Product` JSON-LD + `LocalBusiness` JSON-LD trong `index.html`, upload ảnh tự nén **WebP** (fallback JPEG) + watermark tùy chọn, phân trang "Xem thêm 20 tin", fallback ảnh lỗi + fade-in, chip cam kết dưới giá, chuyên mục `#/kinh-nghiem`.
+- Admin: `#/admin` (thêm tab `Feedback`, cột `Lượt bấm LH`, `Khóa BL`, `Ghi chú` nội bộ `admin_note`, nút `Nhân bản` tin, tự dọn file Storage khi xóa) + nút `Sửa trực tiếp`.
 
 ## Quy tắc bảo mật
 - Không commit `.env`, `SUPABASE_SERVICE_ROLE_KEY`, hay `sb_secret_`.
