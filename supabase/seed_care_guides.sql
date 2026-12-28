@@ -5,13 +5,14 @@
 --   3. supabase/seed_care_guides.sql (file này — idempotent, không đụng listings/comments)
 begin;
 
-insert into public.care_guides (slug, title, summary, category, related_species_id, is_published, content)
+insert into public.care_guides (slug, title, summary, category, cover_image, related_species_id, is_published, content)
 values
 (
   'cham-chao-mao-mua-lanh-mien-bac',
   'Cách chăm Chào Mào mùa lạnh gió bắc không xù lông, bền lửa',
   'Hướng dẫn giữ ấm, phơi nắng, chế độ mồi tươi và tủ áo lồng cho Chào Mào khi Hà Nội & Miền Bắc trở lạnh.',
   'Chăm theo mùa',
+  '/assets/guides/cham-chao-mao-mua-lanh-mien-bac.svg',
   (select id from public.species where slug = 'chao-mao' limit 1),
   true,
   $$## Giữ ấm và chắn gió lùa
@@ -38,6 +39,7 @@ Thời tiết Miền Bắc có những đợt gió mùa đông bắc hanh khô v
   'Kinh nghiệm chọn Chào Mào mộc dở chuẩn dáng, tránh tật lỗi',
   'Các tiêu chí quan sát mắt, mào, móng, bộ lông và nết nhảy khi chọn mua Chào Mào mộc dở qua clip hoặc xem trực tiếp.',
   'Chọn chim',
+  '/assets/guides/kinh-nghiem-chon-chao-mao-moc-do.svg',
   (select id from public.species where slug = 'chao-mao' limit 1),
   true,
   $$## Kiểm tra hình thể tổng quát
@@ -62,6 +64,7 @@ Khi xem clip thực tế, bạn nên quan sát liên tục ít nhất 30–60 gi
   'Cách chọn Cu Gáy dễ nghe, phân biệt cơ bản trống mái cho người mới',
   'Tổng hợp kinh nghiệm nhận biết Cu Gáy trống mái ở mức tham khảo và cách chọn chim giọng trầm ấm phù hợp chơi tại nhà.',
   'Chọn chim',
+  '/assets/guides/phan-biet-cu-gay-trong-mai-va-chon-giong.svg',
   (select id from public.species where slug = 'cu-gay' limit 1),
   true,
   $$## Đặc điểm nhận biết cơ bản (tham khảo)
@@ -85,6 +88,7 @@ Không có một dấu hiệu đơn lẻ nào đúng 100%, nên anh em cần k�
   'Nguyên tắc đổi cám và vào lửa an toàn cho chim cảnh',
   'Cách chuyển cám theo tỷ lệ 70/30 trong 10–14 ngày giúp chim không sốc cám, không tụt lông và giữ lửa bền.',
   'Dinh dưỡng',
+  '/assets/guides/che-do-cam-va-vao-lua-cho-chim-canh.svg',
   null,
   true,
   $$## Quy tắc đổi cám không gây sốc
@@ -110,6 +114,7 @@ Phân chim khô, đóng khuôn gọn là dấu hiệu hệ tiêu hóa đang thí
   'Quy trình nhận chim gửi xe khách Miền Bắc & xử lý chim mới về',
   'Từng bước kiểm tra ngay khi nhận lồng từ nhà xe, cách mở áo lồng, bù nước và giúp chim hồi sức sau hành trình.',
   'Gửi xe & Hồi sức',
+  '/assets/guides/quy-trinh-nhan-chim-gui-xe-khach-an-toan.svg',
   null,
   true,
   $$## Bước 1: Kiểm tra ngay tại điểm nhận xe
@@ -133,6 +138,7 @@ Phân chim khô, đóng khuôn gọn là dấu hiệu hệ tiêu hóa đang thí
   'Gợi ý loài chim cảnh dễ nuôi, hợp nhà phố & chung cư cho người mới',
   'So sánh nhanh một số loài chim phổ biến ở Miền Bắc dựa trên độ ồn, diện tích lồng và công sức chăm sóc.',
   'Người mới chơi',
+  '/assets/guides/goi-y-loai-chim-de-nuoi-cho-nguoi-moi.svg',
   (select id from public.species where slug = 'vanh-khuyen' limit 1),
   true,
   $$## Ưu tiên tiêu chí trước khi chọn loài
@@ -153,6 +159,8 @@ Trước khi xuống tiền, anh em nên trả lời 3 câu hỏi ngắn:
 
 > Thử ngay **Trợ lý chọn chim 3 bước** trên trang chủ hoặc nhắn Zalo Ms Phượng (**0985290542**) để được lọc tin phù hợp nhất. *Chỉ giao dịch chim nuôi sinh sản hợp pháp.*$$
 )
-on conflict (slug) do nothing;
+on conflict (slug) do update
+  set cover_image = excluded.cover_image
+  where coalesce(public.care_guides.cover_image, '') = '';
 
 commit;

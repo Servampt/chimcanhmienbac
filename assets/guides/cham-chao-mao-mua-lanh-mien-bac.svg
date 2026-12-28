@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f6f5f0"/>
+      <stop offset="100%" stop-color="#e8efe9"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f1cf77"/>
+      <stop offset="100%" stop-color="#c98a12"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="#c98a12" stroke-width="1.5" stroke-opacity="0.45"/>
+  <!-- Soft winter wind lines -->
+  <path d="M58 145c65-24 125-18 190 8M78 188c52-18 112-12 162 12M545 112c56-20 120-16 178 10" fill="none" stroke="#1e5f44" stroke-width="2" stroke-linecap="round" opacity="0.22"/>
+  <path d="M578 156c42-14 96-10 144 8M68 232c38-12 78-8 116 6" fill="none" stroke="#164733" stroke-width="1.6" stroke-linecap="round" opacity="0.18"/>
+  <!-- Warm sun halo -->
+  <circle cx="400" cy="240" r="142" fill="url(#sun)" opacity="0.18"/>
+  <circle cx="400" cy="240" r="108" fill="url(#sun)" opacity="0.32"/>
+  <circle cx="400" cy="240" r="76" fill="url(#sun)" opacity="0.65"/>
+  <!-- Sheltered dome cage outline -->
+  <path d="M275 415V265c0-74 56-134 125-134s125 60 125 134v150" fill="none" stroke="#164733" stroke-width="4" opacity="0.88"/>
+  <path d="M312 415V265c0-54 39-98 88-98s88 44 88 98v150" fill="none" stroke="#164733" stroke-width="1.5" opacity="0.28"/>
+  <path d="M262 415h276M390 122h20m-10-18v26" stroke="#164733" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Half-draped warm cloth shelter -->
+  <path d="M275 265c0-74 56-134 125-134v178c-46-22-92-22-125-8z" fill="#164733" opacity="0.86"/>
+  <path d="M275 292c34-14 78-14 125 8" fill="none" stroke="#c98a12" stroke-width="3"/>
+  <!-- Perch -->
+  <path d="M316 322h178" stroke="#8a621c" stroke-width="5" stroke-linecap="round"/>
+  <!-- Crested songbird silhouette (Chào Mào) -->
+  <g transform="translate(415,286)">
+    <path d="M-28 18c8-20 26-34 48-34 12 0 22 4 28 10l-12 8c2 18-10 34-34 38-18 3-34-4-46-12l16-10z" fill="#164733"/>
+    <path d="M38 -8c4-14 10-26 20-34-2 14-1 26 2 34z" fill="#164733"/>
+    <path d="M46 -4l18 4-16 6z" fill="#c98a12"/>
+    <circle cx="38" cy="-4" r="3" fill="#f6f5f0"/>
+    <path d="M-40 28l-28 18M-32 32l-16 20" stroke="#164733" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <!-- Bamboo leaves accents -->
+  <g fill="#1e5f44" opacity="0.72">
+    <path d="M98 430c22-56 54-92 92-112-10 42-34 86-92 112z"/>
+    <path d="M126 420c46-32 82-46 118-48-26 26-66 44-118 48z"/>
+    <path d="M698 430c-20-58-50-98-88-120 10 46 32 90 88 120z"/>
+    <path d="M668 424c-42-28-78-40-112-40 26 24 62 38 112 40z"/>
+  </g>
+  <!-- Crisp frost dots -->
+  <circle cx="195" cy="108" r="4" fill="#c98a12" opacity="0.55"/>
+  <circle cx="622" cy="212" r="5" fill="#1e5f44" opacity="0.28"/>
+  <circle cx="156" cy="272" r="3" fill="#1e5f44" opacity="0.32"/>
+</svg>

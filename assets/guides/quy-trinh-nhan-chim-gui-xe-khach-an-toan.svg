@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg5" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f5f5ef"/>
+      <stop offset="100%" stop-color="#e5efe9"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg5)"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="#164733" stroke-width="1.5" stroke-opacity="0.22"/>
+  <!-- Stylized Northern Vietnam route curve -->
+  <path d="M110 356C230 356 260 156 410 156S570 308 690 218" fill="none" stroke="#164733" stroke-width="4" stroke-dasharray="10 10" opacity="0.45"/>
+  <!-- Route pins -->
+  <circle cx="110" cy="356" r="14" fill="#164733"/>
+  <circle cx="110" cy="356" r="5" fill="#f6f5f0"/>
+  <circle cx="690" cy="218" r="18" fill="#c98a12"/>
+  <circle cx="690" cy="218" r="6" fill="#fff"/>
+  <!-- Safe travel carrier illustration -->
+  <g transform="translate(290,148)">
+    <rect x="0" y="64" width="220" height="196" rx="18" fill="#164733"/>
+    <rect x="18" y="84" width="184" height="148" rx="10" fill="#f6f5f0"/>
+    <!-- Ventilation bars -->
+    <g stroke="#1e5f44" stroke-width="4" opacity="0.72">
+      <line x1="56" y1="84" x2="56" y2="232"/>
+      <line x1="92" y1="84" x2="92" y2="232"/>
+      <line x1="128" y1="84" x2="128" y2="232"/>
+      <line x1="164" y1="84" x2="164" y2="232"/>
+    </g>
+    <!-- Songbird inside calmly -->
+    <path d="M84 182c10-20 28-30 48-28 10 0 18 5 22 10l-10 8c2 14-8 26-26 30-16 2-28-4-34-20z" fill="#164733"/>
+    <path d="M150 158l14 4-12 6z" fill="#c98a12"/>
+    <line x1="36" y1="198" x2="184" y2="198" stroke="#8a621c" stroke-width="5" stroke-linecap="round"/>
+    <!-- Handle -->
+    <path d="M74 64V36a36 36 0 0 1 72 0v28" fill="none" stroke="#c98a12" stroke-width="8" stroke-linecap="round"/>
+    <!-- Water drop badge -->
+    <circle cx="212" cy="76" r="24" fill="#c98a12"/>
+    <path d="M212 62c8 10 12 16 12 22a12 12 0 1 1-24 0c0-6 4-12 12-22z" fill="#fff"/>
+  </g>
+  <!-- Botanical corners -->
+  <path d="M58 430c34-36 74-54 118-56-22 30-60 50-118 56z" fill="#1e5f44" opacity="0.5"/>
+  <path d="M742 430c-34-36-74-54-118-56 22 30 60 50 118 56z" fill="#1e5f44" opacity="0.5"/>
+</svg>

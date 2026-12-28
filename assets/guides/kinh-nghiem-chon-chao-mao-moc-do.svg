@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f6f5f0"/>
+      <stop offset="100%" stop-color="#ebe8dc"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg2)"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="#164733" stroke-width="1.5" stroke-opacity="0.2"/>
+  <!-- Editorial grid frame -->
+  <g stroke="#1e5f44" stroke-opacity="0.12" stroke-width="1">
+    <line x1="160" y1="60" x2="160" y2="440"/>
+    <line x1="400" y1="60" x2="400" y2="440"/>
+    <line x1="640" y1="60" x2="640" y2="440"/>
+    <line x1="80" y1="180" x2="720" y2="180"/>
+    <line x1="80" y1="320" x2="720" y2="320"/>
+  </g>
+  <!-- Botanical bamboo backdrop -->
+  <path d="M128 452V78" stroke="#1e5f44" stroke-width="5" opacity="0.28"/>
+  <path d="M128 190c36-26 70-36 102-36-24 22-56 34-102 36zM128 290c-30-26-56-42-80-46 14 26 42 42 80 46z" fill="#1e5f44" opacity="0.34"/>
+  <!-- Crest & Songbird hero silhouette -->
+  <circle cx="385" cy="242" r="144" fill="#164733" opacity="0.08"/>
+  <path d="M232 342h318" stroke="#8a621c" stroke-width="6" stroke-linecap="round"/>
+  <g transform="translate(362,250) scale(1.28)">
+    <path d="M-48 48c10-38 38-68 78-70 20-1 36 6 48 18l-18 14c4 30-16 60-58 68-28 5-56-6-76-22l26-8z" fill="#164733"/>
+    <!-- Sharp upright crest -->
+    <path d="M58 -16c6-28 18-50 36-62-4 26-2 46 6 62z" fill="#164733"/>
+    <!-- Cheek accent -->
+    <path d="M44 4c12-4 24 0 28 10-8 10-20 12-30 6z" fill="#f6f5f0"/>
+    <!-- Beak -->
+    <path d="M74 -8l30 6-26 10z" fill="#c98a12"/>
+    <circle cx="58" cy="-8" r="4.5" fill="#f6f5f0"/>
+    <circle cx="59" cy="-8" r="2" fill="#164733"/>
+    <!-- Tail -->
+    <path d="M-44 46l-76 58M-32 54l-64 62" stroke="#164733" stroke-width="10" stroke-linecap="round"/>
+    <!-- Legs -->
+    <path d="M2 58v26M22 56v28" stroke="#c98a12" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <!-- Brass inspection loupe -->
+  <circle cx="518" cy="186" r="68" fill="#f6f5f0" fill-opacity="0.18" stroke="#c98a12" stroke-width="5"/>
+  <circle cx="518" cy="186" r="58" fill="none" stroke="#c98a12" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <line x1="566" y1="234" x2="624" y2="292" stroke="#c98a12" stroke-width="10" stroke-linecap="round"/>
+  <!-- Corner check marks -->
+  <g transform="translate(612,118)" fill="none" stroke="#1e5f44" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="24" cy="24" r="22" fill="#e8f1ec" stroke="#1e5f44" stroke-width="2"/>
+    <path d="M14 25l7 7 14-16"/>
+  </g>
+</svg>

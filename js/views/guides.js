@@ -5,9 +5,43 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
   let activeCat = '';
   let activeSpecies = '';
 
-  function readingMinutes(text) {
+  const LOCAL_COVERS = new Set([
+    'cham-chao-mao-mua-lanh-mien-bac',
+    'kinh-nghiem-chon-chao-mao-moc-do',
+    'phan-biet-cu-gay-trong-mai-va-chon-giong',
+    'che-do-cam-va-vao-lua-cho-chim-canh',
+    'quy-trinh-nhan-chim-gui-xe-khach-an-toan',
+    'goi-y-loai-chim-de-nuoi-cho-nguoi-moi'
+  ]);
+  const CATEGORY_COVERS = {
+    'Chăm theo mùa': '/assets/guides/cham-chao-mao-mua-lanh-mien-bac.svg',
+    'Chọn chim': '/assets/guides/kinh-nghiem-chon-chao-mao-moc-do.svg',
+    'Dinh dưỡng': '/assets/guides/che-do-cam-va-vao-lua-cho-chim-canh.svg',
+    'Gửi xe & Hồi sức': '/assets/guides/quy-trinh-nhan-chim-gui-xe-khach-an-toan.svg',
+    'Người mới chơi': '/assets/guides/goi-y-loai-chim-de-nuoi-cho-nguoi-moi.svg'
+  };
+
+  function resolveCover(guide, st) {
+    const custom = util.image(guide.cover_image);
+    if (custom) return custom;
+    if (LOCAL_COVERS.has(guide.slug)) return `/assets/guides/${guide.slug}.svg`;
+    if (guide.category && CATEGORY_COVERS[guide.category]) return CATEGORY_COVERS[guide.category];
+    if (guide.related_species_id) {
+      const match = (st.listings || []).find((l) =>
+        ['APPROVED', 'RESERVED'].includes(l.status) &&
+        l.species_id === guide.related_species_id &&
+        util.image(l.images?.[0])
+      );
+      const photo = match ? util.image(match.images?.[0]) : '';
+      if (photo) return photo;
+    }
+    return '/assets/guides/goi-y-loai-chim-de-nuoi-cho-nguoi-moi.svg';
+  }
+
+  function readingLabel(text) {
     const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
-    return Math.max(1, Math.round(words / 200));
+    if (words < 180) return 'Cẩm nang ngắn';
+    return `Đọc ~${Math.max(2, Math.round(words / 180))} phút`;
   }
 
   function renderInline(raw) {
@@ -83,8 +117,8 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
   function renderArticle(guide) {
     const st = S.getState();
     const { html, toc } = parseMarkdown(guide.content);
-    const mins = readingMinutes(guide.content);
-    const cover = util.image(guide.cover_image);
+    const readText = readingLabel(guide.content);
+    const cover = resolveCover(guide, st);
     const sp = guide.related_species_id ? st.species.find((s) => s.id === guide.related_species_id) : null;
     const related = guide.related_species_id
       ? st.listings.filter((l) => l.status !== 'SOLD' && (l.species_id === guide.related_species_id || l.item_type === 'ACCESSORY')).slice(0, 4)
@@ -101,7 +135,7 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
         <div class="guide-meta">
           ${guide.category ? `<span class="badge badge-shop">${esc(guide.category)}</span>` : ''}
           ${sp ? `<span class="badge badge-muted">${esc(sp.name)}</span>` : ''}
-          <span class="text-muted">${ic('clock', 14)} ${mins} phút đọc</span>
+          <span class="text-muted">${ic('clock', 14)} ${esc(readText)}</span>
           ${guide.updated_at ? `<span class="text-muted">Cập nhật ${esc(new Date(guide.updated_at).toLocaleDateString('vi-VN'))}</span>` : ''}
         </div>
         <h1>${esc(guide.title)}</h1>
@@ -164,12 +198,12 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
         </div>` : ''}
         ${filtered.length ? `<div class="guides-grid">
           ${filtered.map((g) => {
-            const cover = util.image(g.cover_image);
-            const mins = readingMinutes(g.content);
+            const cover = resolveCover(g, st);
+            const readText = readingLabel(g.content);
             return `<a class="guide-mag-card" href="#/cam-nang/${encodeURIComponent(g.slug)}">
-              <div class="guide-mag-img">${cover ? `<img src="${esc(cover)}" alt="${esc(g.title)}" loading="lazy" decoding="async" />` : `<div class="media-placeholder">${ic('bookmark', 34)}</div>`}</div>
+              <div class="guide-mag-img"><img src="${esc(cover)}" alt="${esc(g.title)}" decoding="async" /></div>
               <div class="guide-mag-body">
-                <div class="guide-meta">${g.category ? `<span class="badge badge-shop">${esc(g.category)}</span>` : ''}<small class="text-muted">${mins} phút đọc</small></div>
+                <div class="guide-meta">${g.category ? `<span class="badge badge-shop">${esc(g.category)}</span>` : ''}<small class="text-muted">${esc(readText)}</small></div>
                 <h3>${esc(g.title)}</h3>
                 ${g.summary ? `<p>${esc(g.summary)}</p>` : ''}
               </div>

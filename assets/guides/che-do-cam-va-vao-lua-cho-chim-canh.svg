@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg4" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7f4eb"/>
+      <stop offset="100%" stop-color="#efe8d5"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#c98a12"/>
+      <stop offset="100%" stop-color="#f2cd6d"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg4)"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="#c98a12" stroke-width="1.5" stroke-opacity="0.45"/>
+  <!-- Soft vitality arc -->
+  <circle cx="400" cy="252" r="158" fill="#c98a12" opacity="0.1"/>
+  <circle cx="400" cy="252" r="118" fill="none" stroke="#164733" stroke-width="1.5" stroke-dasharray="6 8" opacity="0.28"/>
+  <!-- Wheat / golden grain stalks left & right -->
+  <g fill="#c98a12" opacity="0.78">
+    <path d="M180 410c14-78 46-148 92-204" fill="none" stroke="#8a621c" stroke-width="3"/>
+    <ellipse cx="222" cy="306" rx="8" ry="18" transform="rotate(-24 222 306)"/>
+    <ellipse cx="242" cy="272" rx="8" ry="18" transform="rotate(-24 242 272)"/>
+    <ellipse cx="264" cy="238" rx="8" ry="18" transform="rotate(-24 264 238)"/>
+    <path d="M620 410c-14-78-46-148-92-204" fill="none" stroke="#8a621c" stroke-width="3"/>
+    <ellipse cx="578" cy="306" rx="8" ry="18" transform="rotate(24 578 306)"/>
+    <ellipse cx="558" cy="272" rx="8" ry="18" transform="rotate(24 558 272)"/>
+    <ellipse cx="536" cy="238" rx="8" ry="18" transform="rotate(24 536 238)"/>
+  </g>
+  <!-- Rising stylized flame / stamina icon -->
+  <path d="M400 108c28 38 56 68 56 106 0 34-26 60-56 60s-56-26-56-60c0-26 14-48 28-64 4 18 14 26 24 24-6-22 0-46 4-66z" fill="url(#flame)" opacity="0.9"/>
+  <path d="M400 184c12 16 24 28 24 44 0 14-10 26-24 26s-24-12-24-26c0-16 12-28 24-44z" fill="#fff6dc"/>
+  <!-- Ceramic feed bowl -->
+  <path d="M276 318h248c-8 74-52 108-124 108s-116-34-124-108z" fill="#164733"/>
+  <ellipse cx="400" cy="318" rx="124" ry="20" fill="#1e5f44" stroke="#c98a12" stroke-width="3"/>
+  <!-- Golden feed grains inside bowl -->
+  <g fill="#f0c869">
+    <circle cx="348" cy="316" r="5"/><circle cx="366" cy="312" r="5"/><circle cx="384" cy="318" r="5"/>
+    <circle cx="404" cy="312" r="5"/><circle cx="424" cy="317" r="5"/><circle cx="446" cy="313" r="5"/>
+    <circle cx="374" cy="324" r="4"/><circle cx="414" cy="324" r="4"/><circle cx="436" cy="322" r="4"/>
+  </g>
+  <rect x="336" y="424" width="128" height="10" rx="5" fill="#164733" opacity="0.88"/>
+</svg>

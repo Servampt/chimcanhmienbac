@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f5f3ea"/>
+      <stop offset="100%" stop-color="#e4ede7"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg3)"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="#c98a12" stroke-width="1.5" stroke-opacity="0.4"/>
+  <!-- Acoustic voice rings -->
+  <g fill="none" stroke="#c98a12" stroke-width="2">
+    <circle cx="400" cy="212" r="56" opacity="0.5"/>
+    <circle cx="400" cy="212" r="102" opacity="0.34"/>
+    <circle cx="400" cy="212" r="148" opacity="0.18"/>
+  </g>
+  <!-- Branch perch -->
+  <path d="M98 336c192-18 412-18 604 0" fill="none" stroke="#164733" stroke-width="7" stroke-linecap="round"/>
+  <path d="M580 326c24-28 52-42 84-46-14 26-44 42-84 46zM218 328c-26-26-56-38-88-40 18 24 48 38 88 40z" fill="#1e5f44" opacity="0.72"/>
+  <!-- Left Dove silhouette (Male - bolder chest) -->
+  <g transform="translate(278,268)">
+    <path d="M-46 56c-12-40 8-88 52-96 22-4 40 2 52 16l20 12-14 14c-10 30-32 54-72 58z" fill="#164733"/>
+    <circle cx="38" cy="-22" r="3" fill="#f6f5f0"/>
+    <!-- Neck pearl necklace motif -->
+    <g fill="#f6f5f0" opacity="0.88">
+      <circle cx="24" cy="4" r="3"/><circle cx="34" cy="10" r="3"/><circle cx="44" cy="15" r="3"/><circle cx="20" cy="14" r="2.6"/><circle cx="30" cy="19" r="2.6"/>
+    </g>
+    <path d="M-38 50l-68 38M-28 56l-58 44" stroke="#164733" stroke-width="8" stroke-linecap="round"/>
+    <path d="M12 58v16M30 58v16" stroke="#c98a12" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <!-- Right Dove silhouette (Female - slimmer poise) -->
+  <g transform="translate(528,274) scale(-0.9,0.9)">
+    <path d="M-44 56c-10-38 10-84 50-92 20-4 38 2 48 14l18 12-12 12c-10 28-30 52-66 56z" fill="#1e5f44"/>
+    <circle cx="36" cy="-20" r="3" fill="#f6f5f0"/>
+    <g fill="#f6f5f0" opacity="0.72">
+      <circle cx="24" cy="6" r="2.6"/><circle cx="33" cy="12" r="2.6"/><circle cx="22" cy="16" r="2.2"/>
+    </g>
+    <path d="M-36 50l-62 34M-26 56l-52 40" stroke="#1e5f44" stroke-width="7" stroke-linecap="round"/>
+    <path d="M10 58v16M26 58v16" stroke="#c98a12" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <!-- Musical gentle notes -->
+  <path d="M396 146v-36l22-8v34" fill="none" stroke="#c98a12" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="390" cy="148" r="6" fill="#c98a12"/>
+  <circle cx="412" cy="138" r="6" fill="#c98a12"/>
+</svg>
