@@ -163,8 +163,10 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
           <button type="button" class="btn btn-outline ${isFav ? 'active' : ''}" id="dt-fav-btn" aria-pressed="${isFav}">${ic(isFav ? 'heartFilled' : 'heart', 17)} ${isFav ? 'Đã lưu' : 'Lưu tin'}</button>
           ${compare}
           <button type="button" class="btn btn-outline" id="dt-share-btn">${ic('share', 16)} Copy link</button>
+          <button type="button" class="btn btn-outline" id="dt-qr-btn">Mã QR</button>
         </div>
         ${canEdit ? `<button type="button" class="btn btn-secondary" id="dt-export-card-btn">${ic('camera', 17)} Xuất ảnh đăng Zalo / FB</button>
+          ${isAdmin ? `<button type="button" class="btn btn-outline" id="dt-deposit-btn">${ic('shieldCheck', 16)} Phiếu cọc / gửi chim</button>` : ''}
           <a href="#/sua-tin/${esc(l.id)}" class="btn btn-accent">${ic('edit', 15)} Chỉnh sửa tin đăng</a>` : ''}
       </div>
       <div class="dt-links flex-between">
@@ -210,6 +212,19 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
     });
     appEl.querySelector('#dt-copy-phone').addEventListener('click', () => copyText(hotline, 'Đã sao chép số điện thoại.'));
     appEl.querySelector('#dt-share-btn').addEventListener('click', () => copyText(`${location.origin}/share?id=${encodeURIComponent(l.id)}`, 'Đã sao chép link chia sẻ.'));
+    appEl.querySelector('#dt-qr-btn')?.addEventListener('click', () => {
+      window.CCMBQR?.openQrModal({
+        url: `${location.origin}/share?id=${encodeURIComponent(l.id)}`,
+        title: `Mã QR — ${l.code || l.title.slice(0, 28)}`,
+        subtitle: l.title,
+        filename: `qr-${l.code || 'tin'}.png`,
+        openModal,
+        showToast
+      });
+    });
+    appEl.querySelector('#dt-deposit-btn')?.addEventListener('click', () => {
+      window.CCMBShareCard?.openDepositSlip?.({ listing: l, S, openModal, closeModal, showToast });
+    });
     appEl.querySelector('#dt-inquiry-btn').addEventListener('click', () => copyText(payload, 'Đã sao chép lời nhắn và link tin đăng.'));
     appEl.querySelector('#dt-export-card-btn')?.addEventListener('click', () => {
       window.CCMBShareCard?.openShareCardModal?.({ listing: l, S, openModal, showToast });

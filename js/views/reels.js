@@ -2,13 +2,19 @@
 window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, copyText, buildInquiryMessage }) {
   const util = window.CCMBUtil;
   let observer = null;
+  let keyHandler = null;
   let activeSpecies = '';
+  let activeIdx = 0;
   let muted = true;
 
   function unmount() {
     if (observer) {
       observer.disconnect();
       observer = null;
+    }
+    if (keyHandler) {
+      document.removeEventListener('keydown', keyHandler);
+      keyHandler = null;
     }
     appEl.querySelectorAll('.reel video').forEach((v) => {
       try { v.pause(); } catch {}
@@ -30,10 +36,10 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
       return `<video class="reel-video" src="${esc(info.url)}" ${poster ? `poster="${esc(poster)}"` : ''} playsinline loop preload="metadata" ${muted ? 'muted' : ''}></video>`;
     }
     if (info.type === 'youtube') {
-      return `<div class="reel-embed"><iframe data-src="https://www.youtube.com/embed/${esc(info.id)}?rel=0&playsinline=1&enablejsapi=1&autoplay=1&mute=${muted ? 1 : 0}" title="Video ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+      return `<div class="reel-embed" ${poster ? `style="background:url('${esc(poster)}') center/cover no-repeat;"` : ''}><iframe data-src="https://www.youtube.com/embed/${esc(info.id)}?rel=0&playsinline=1&enablejsapi=1&autoplay=1&mute=${muted ? 1 : 0}" title="Video ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
     }
     if (info.type === 'tiktok') {
-      return `<div class="reel-embed"><iframe data-src="https://www.tiktok.com/player/v1/${esc(info.id)}?muted=${muted ? 1 : 0}" title="Video TikTok ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+      return `<div class="reel-embed" ${poster ? `style="background:url('${esc(poster)}') center/cover no-repeat;"` : ''}><iframe data-src="https://www.tiktok.com/player/v1/${esc(info.id)}?muted=${muted ? 1 : 0}" title="Video TikTok ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
     }
     return '';
   }
@@ -114,6 +120,10 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
                 ${ic(isFav ? 'heartFilled' : 'heart', 22)}
                 <small>${isFav ? 'Đã lưu' : 'Lưu'}</small>
               </button>
+              <button type="button" class="reel-act" data-compare-id="${esc(l.id)}" aria-label="So sánh tin" title="So sánh">
+                ${ic('sliders', 20)}
+                <small>So sánh</small>
+              </button>
               <button type="button" class="reel-act" data-reel-share="${esc(l.id)}" aria-label="Chia sẻ tin">
                 ${ic('share', 21)}
                 <small>Chia sẻ</small>
@@ -176,26 +186,72 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
     }));
 
     const slides = [...appEl.querySelectorAll('.reel')];
+    activeIdx = 0;
+    const syncFrames = (center) => {
+      slides.forEach((s, i) => {
+        const iframe = s.querySelector('iframe[data-src]');
+        if (!iframe) return;
+        const near = Math.abs(i - center) <= 1;
+        if (near && !iframe.src) iframe.src = iframe.dataset.src;
+        else if (!near && iframe.src) iframe.removeAttribute('src');
+      });
+    };
+    syncFrames(0);
+    window.CCMB_Compare?.refresh?.();
+
+    const toggleMute = () => {
+      muted = !muted;
+      const b = document.getElementById('reel-mute-btn');
+      if (b) {
+        b.textContent = muted ? '🔇' : '🔊';
+        b.setAttribute('aria-label', muted ? 'Bật tiếng' : 'Tắt tiếng');
+        b.setAttribute('aria-pressed', String(!muted));
+      }
+      appEl.querySelectorAll('.reel video').forEach((v) => { v.muted = muted; });
+    };
+
+    keyHandler = (e) => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (document.body.classList.contains('no-scroll')) return;
+      const k = e.key;
+      if (k === 'ArrowDown' || k === 'j' || k === 'J') {
+        e.preventDefault();
+        activeIdx = Math.min(slides.length - 1, activeIdx + 1);
+        slides[activeIdx]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (k === 'ArrowUp' || k === 'k' || k === 'K') {
+        e.preventDefault();
+        activeIdx = Math.max(0, activeIdx - 1);
+        slides[activeIdx]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (k === 'm' || k === 'M') {
+        e.preventDefault();
+        toggleMute();
+      } else if (k === ' ') {
+        const video = slides[activeIdx]?.querySelector('video');
+        if (video) {
+          e.preventDefault();
+          const stEl = slides[activeIdx]?.querySelector('.reel-stage');
+          if (video.paused) { video.play().catch(() => {}); stEl?.classList.remove('is-paused'); }
+          else { video.pause(); stEl?.classList.add('is-paused'); }
+        }
+      }
+    };
+    document.addEventListener('keydown', keyHandler);
+
     if ('IntersectionObserver' in window) {
       observer = new IntersectionObserver((entries) => {
         entries.forEach((entry) => {
           const slide = entry.target;
+          const idx = slides.indexOf(slide);
           const video = slide.querySelector('video');
-          const iframe = slide.querySelector('iframe[data-src]');
           if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            if (idx >= 0) { activeIdx = idx; syncFrames(idx); }
             if (video) {
               video.muted = muted;
               video.play().catch(() => {});
               slide.querySelector('.reel-stage')?.classList.remove('is-paused');
-            } else if (iframe && !iframe.src) {
-              iframe.src = iframe.dataset.src;
             }
-          } else {
-            if (video) {
-              try { video.pause(); } catch {}
-            } else if (iframe && iframe.src) {
-              iframe.removeAttribute('src');
-            }
+          } else if (video) {
+            try { video.pause(); } catch {}
           }
         });
       }, { root: document.getElementById('reel-track'), threshold: [0.25, 0.6, 0.9] });

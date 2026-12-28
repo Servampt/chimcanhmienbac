@@ -203,6 +203,15 @@
       });
     });
 
+    scope.querySelectorAll('[data-adm-slip]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (S.getState().user?.role !== 'ADMIN') return;
+        const listing = findListing(btn.getAttribute('data-adm-slip'));
+        if (!listing) return;
+        window.CCMBShareCard?.openDepositSlip?.({ listing, S, openModal, closeModal, showToast });
+      });
+    });
     scope.querySelectorAll('[data-adm-price]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();

@@ -10,7 +10,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `index.html`: khung tĩnh, metadata, JSON-LD `PetStore`/`LocalBusiness`, header/footer, modal, lightbox zoom `2.5x`, bottom nav.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`, `content-visibility: auto`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261228-ccmb18`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261228-ccmb19`.
 - `js/util.js`: sanitize URL/ảnh/video, tính giảm giá `original_price` (`-X%`).
 - `js/icons.js`, `js/config.js`, `js/supabase-client.js`, `js/store.js`: icons, cấu hình, Supabase JS v2, state/Auth/CRUD/Storage/cleanup/guides/bulk.
 - `js/app.js`: hash router, `startViewTransition`, prefetch route công khai (`#/clip`, `#/cam-nang`), lightbox zoom/pan, guard, tìm kiếm IME.
@@ -24,7 +24,8 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `js/views/pages.js`: phụ kiện, `#/gioi-thieu` (quy trình 4 bước + tuyến gửi xe Miền Bắc), kinh nghiệm, hồ sơ, yêu thích (gửi cả danh sách qua Zalo), thông báo, liên hệ.
 - `js/features/matcher.js`: trợ lý chọn chim 3 bước (không gọi API AI), lọc trực tiếp từ dữ liệu thật + mở Zalo.
 - `js/features/cards.js`, `compare.js`, `inline-edit.js`, `social.js`, `listing.js`: thẻ tin, so sánh 3 tin, sửa giá gốc nhanh, menu Zalo nổi, form đăng/sửa (giữ đúng `REJECTED`, hồ sơ nghệ nhân, `original_price`).
-- `js/features/share-card.js`: Canvas PNG 3 mẫu đơn (kèm `-X%`) + mẫu 4 **Poster Lô Chim Mới Về (2–4 tin)** `1080×1350`.
+- `js/features/qr.js`: tạo mã QR offline chuẩn ISO (zero external API), dùng cho Studio, `#/gioi-thieu` và `#/tin/:id`.
+- `js/features/share-card.js`: Canvas PNG 3 mẫu đơn (kèm `-X%` + QR), **Poster Lô Chim (2–4 tin)** và **Phiếu Xác Nhận Cọc / Gửi Chim** `1080×1350` (cục bộ, không lưu SĐT/địa chỉ khách).
 - `js/features/admin-panel.js`: lazy-load sau xác thực ADMIN ở `#/admin`; Sức khỏe dữ liệu (`base64`, thiếu ảnh/video/profile), Bulk Actions, tab Cẩm nang CRUD.
 
 ## Backend, SQL và an toàn
@@ -33,7 +34,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `api/share.js`: OG + JSON-LD (`Product`/`Offer` cho tin đang bán/cọc, `Article` cho guide), escape chống `</script>`.
 - `api/sitemap.js`: động gồm trang chủ, tin `APPROVED`/`RESERVED` và bài `care_guides` đã xuất bản.
 - `api/public-config.js`, `api/admin.js`: config công khai và thao tác ADMIN có kiểm tra JWT/role/ban.
-- Thứ tự SQL production: `migration_storage_rls_fix.sql` (nếu chưa chạy) → `migration_v3_flagship.sql`.
+- Thứ tự SQL production: `migration_storage_rls_fix.sql` (nếu chưa chạy) → `migration_v3_flagship.sql` → `seed_care_guides.sql` (6 bài SEO idempotent).
 - `migration_v3_flagship.sql`: idempotent, **không đụng** policy `comments` ẩn danh; thêm `original_price`, `bird_profile`, bảng `care_guides` + RLS, guard `<uid>/guides/`, cờ `site_settings.v3_flagship = true`.
 - Xóa/thay ảnh dọn media Storage an toàn (check origin, path traversal, không xóa file đang dùng chung). Không fallback base64 ngầm.
 

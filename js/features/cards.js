@@ -110,6 +110,7 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
                   <button type="button" class="admin-status-pill ${l.status === 'SOLD' ? 'is-active is-muted' : ''}" data-adm-status="${esc(l.id)}" data-next-status="SOLD" ${l.status === 'SOLD' ? 'disabled aria-pressed="true"' : 'aria-pressed="false"'}>Đã bán</button>
                 </div>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-price="${esc(l.id)}">${ic('edit', 13)} Giá</button>
+                <button type="button" class="btn btn-sm btn-outline" data-adm-slip="${esc(l.id)}">${ic('shieldCheck', 13)} Phiếu cọc</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-edit="${esc(l.id)}">${ic('edit', 13)} Sửa</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-clone="${esc(l.id)}">${ic('copy', 13)} Nhân bản</button>
                 <button type="button" class="btn btn-sm btn-outline" data-adm-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${ic('pin', 13)} ${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>

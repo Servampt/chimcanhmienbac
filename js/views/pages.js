@@ -223,8 +223,19 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
         <h2>Tuyến đi từ Hà Nội</h2><p>Thời gian &amp; cước xe xác nhận theo chuyến thực tế qua Zalo ${esc(contact.contact_name)}.</p>
         <a class="btn btn-zalo" href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo',17)} ${esc(contact.contact_name)} · ${esc(contact.hotline)}</a></div>
         <table aria-label="Tuyến xe khách tham khảo từ Hà Nội"><tbody>${Array.from({ length:6 }, (_, i) => `<tr>${[stops[i],stops[i+6]].map(stop => `<td>${ic('arrowRight',14)} ${stop}</td>`).join('')}</tr>`).join('')}</tbody></table>
-      </section>${renderFeedback()}</div>`;
+      </section>
+      ${window.CCMBQR ? `<section class="about-qr card-panel">
+        <div class="about-qr-img"><img id="shop-qr-img" src="${window.CCMBQR.toDataUrl('https://chimcanhmienbac.vercel.app/', { size: 320, fg: '#164733', bg: '#ffffff', margin: 4 })}" alt="Mã QR Shop chimcanhmienbac" /></div>
+        <div>
+          <span class="eyebrow">${ic('share', 15)} Mã QR Shop</span>
+          <h2 style="margin:6px 0 8px;">Quét nhanh mở chợ chimcanhmienbac</h2>
+          <p class="text-muted" style="margin:0 0 12px;">In dán lồng hoặc gửi khách quen quét bằng camera điện thoại &amp; Zalo — tạo trực tiếp trên trình duyệt, không qua API ngoài.</p>
+          <a id="shop-qr-dl" class="btn btn-primary" href="${window.CCMBQR.toDataUrl('https://chimcanhmienbac.vercel.app/', { size: 720, fg: '#164733', bg: '#ffffff', margin: 4 })}" download="qr-chimcanhmienbac.png">Tải ảnh QR (PNG)</a>
+        </div>
+      </section>` : ''}
+      ${renderFeedback()}</div>`;
     bindFeedback();
+    document.getElementById('shop-qr-dl')?.addEventListener('click', () => showToast?.('Đang tải mã QR Shop…', 'success'));
   }
 
   function renderFavoritesView() {

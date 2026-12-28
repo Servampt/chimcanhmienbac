@@ -305,6 +305,7 @@
                       <button class="btn btn-sm btn-outline" data-sold="${esc(l.id)}" data-st="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
                       <a class="btn btn-sm btn-outline" href="#/sua-tin/${esc(l.id)}">Sửa</a>
                       <button class="btn btn-sm btn-outline" data-note="${esc(l.id)}">Ghi chú</button>
+                      <button class="btn btn-sm btn-outline" data-slip="${esc(l.id)}">Phiếu cọc</button>
                       <button class="btn btn-sm btn-outline" data-clone="${esc(l.id)}">Nhân bản</button>
                       <button class="btn btn-sm btn-danger" data-del="${esc(l.id)}">Xóa</button>
                     </div>
@@ -400,6 +401,10 @@
           showToast('Đã lưu ghi chú nội bộ!', 'success');
           rerender();
         });
+      }));
+      body.querySelectorAll('[data-slip]').forEach((b) => b.addEventListener('click', () => {
+        const listing = allListings.find((x) => x.id === b.dataset.slip);
+        if (listing) window.CCMBShareCard?.openDepositSlip?.({ listing, S, openModal, closeModal, showToast });
       }));
       body.querySelectorAll('[data-clone]').forEach((b) => b.addEventListener('click', () => {
         const id = b.getAttribute('data-clone');
