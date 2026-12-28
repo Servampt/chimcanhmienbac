@@ -9,26 +9,35 @@
   const DEF = window.CCMB_DEFAULTS;
   const listeners = new Set();
 
+  const VALID_LISTING_STATUSES = new Set(['PENDING', 'APPROVED', 'RESERVED', 'SOLD', 'REJECTED', 'HIDDEN']);
   const LISTING_SELECT = 'id,code,user_id,item_type,species_id,accessory_category_id,title,description,price,price_negotiable,age_group,gender,bird_traits,stock_qty,province,district,ward,contact_phone,contact_zalo,seller_type,status,is_pinned,images,video_url,view_count,favorite_count,created_at,updated_at,profiles:user_id(id,full_name,avatar_url,phone,zalo,is_verified_seller,sold_count,rating_avg,rating_count),species(id,name,slug,emoji),accessory_categories(id,name,slug,icon)';
   const LISTING_SELECT_EXT = LISTING_SELECT + ',comments_locked,contact_clicks';
+  const LISTING_SELECT_V3 = LISTING_SELECT_EXT + ',original_price,bird_profile';
   const PROFILE_SELECT = 'id,email,full_name,phone,zalo,avatar_url,province,district,role,is_verified_seller,is_banned,sold_count,rating_avg,rating_count,created_at';
   let extrasColsReady = null; // null = chưa kiểm tra, true = đã chạy migration_final_polish.sql
 
   function isMissingColumnError(err) {
     const code = String(err?.code || '');
     const msg = String(err?.message || '').toLowerCase();
-    return code === '42703' || msg.includes('comments_locked') || msg.includes('contact_clicks');
+    return code === '42703' || msg.includes('comments_locked') || msg.includes('contact_clicks') || msg.includes('original_price') || msg.includes('bird_profile');
   }
 
   function listingSelectCols() {
-    return extrasColsReady === false ? LISTING_SELECT : LISTING_SELECT_EXT;
+    if (extrasColsReady === false) return LISTING_SELECT;
+    return state.v3Ready ? LISTING_SELECT_V3 : LISTING_SELECT_EXT;
   }
 
   async function selectListingsWithFallback(builderFn) {
     let res = await builderFn(listingSelectCols());
-    if (res.error && extrasColsReady !== false && isMissingColumnError(res.error)) {
-      extrasColsReady = false;
-      res = await builderFn(LISTING_SELECT);
+    if (res.error && isMissingColumnError(res.error)) {
+      if (state.v3Ready) {
+        state.v3Ready = false;
+        res = await builderFn(extrasColsReady === false ? LISTING_SELECT : LISTING_SELECT_EXT);
+      }
+      if (res.error && extrasColsReady !== false && isMissingColumnError(res.error)) {
+        extrasColsReady = false;
+        res = await builderFn(LISTING_SELECT);
+      }
     } else if (!res.error && extrasColsReady === null) {
       extrasColsReady = true;
     }
@@ -95,6 +104,7 @@
     locations: JSON.parse(JSON.stringify(DEF.locations)),
     listings: [],
     myListings: [],
+    v3Ready: false,
     feedbacks: [],
     feedbacksReady: false,
     favorites: new Set(),
@@ -164,8 +174,22 @@
     state.loading = true;
     state.error = null;
     try {
-      const [setRes, spRes, acRes, locRes, listRes, fbRes] = await Promise.all([
-        sb.from('site_settings').select('key,value'),
+      // Đọc site_settings trước để biết cờ v3_flagship trước khi truy vấn cột/bảng V3.
+      const setRes = await sb.from('site_settings').select('key,value');
+      let v3Enabled = false;
+      if (!setRes.error && Array.isArray(setRes.data)) {
+        setRes.data.forEach((row) => {
+          if (row.key === 'brand' && row.value) state.settings.brand = Object.assign({}, DEF.brand, row.value);
+          if (row.key === 'contact' && row.value) state.settings.contact = shopContact(row.value);
+          if (row.key === 'posting' && row.value) state.settings.posting = Object.assign({}, DEF.posting, row.value);
+          if (row.key === 'shipping_policy' && row.value) state.settings.shipping_policy = Object.assign({}, DEF.shipping_policy, row.value);
+          if (row.key === 'v3_flagship' && row.value === true) v3Enabled = true;
+        });
+        applyAccentColor();
+      }
+      state.v3Ready = v3Enabled;
+
+      const [spRes, acRes, locRes, listRes, fbRes] = await Promise.all([
         sb.from('species').select('id,name,slug,image_url,emoji,group_type,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('accessory_categories').select('id,name,slug,icon,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('locations').select('id,province,district,is_featured,sort_order').order('sort_order', { ascending: true }),
@@ -193,15 +217,6 @@
         state.listings = Array.isArray(listRes.data) ? listRes.data : [];
       }
 
-      if (!setRes.error && Array.isArray(setRes.data)) {
-        setRes.data.forEach((row) => {
-          if (row.key === 'brand' && row.value) state.settings.brand = Object.assign({}, DEF.brand, row.value);
-          if (row.key === 'contact' && row.value) state.settings.contact = shopContact(row.value);
-          if (row.key === 'posting' && row.value) state.settings.posting = Object.assign({}, DEF.posting, row.value);
-          if (row.key === 'shipping_policy' && row.value) state.settings.shipping_policy = Object.assign({}, DEF.shipping_policy, row.value);
-        });
-        applyAccentColor();
-      }
       if (!spRes.error && Array.isArray(spRes.data) && spRes.data.length) state.species = spRes.data;
       if (!acRes.error && Array.isArray(acRes.data) && acRes.data.length) state.accessoryCategories = acRes.data;
       if (!locRes.error && Array.isArray(locRes.data) && locRes.data.length) state.locations = locRes.data;
@@ -477,7 +492,9 @@
   async function uploadMedia(file, kind) {
     const uid = state.user?.id;
     if (!sb || !uid || !state.authReady) return failed(loginRequired);
-    if (kind === 'feedback' && state.user.role !== 'ADMIN') return failed('Chỉ Admin được tải ảnh feedback.');
+    if ((kind === 'feedback' || kind === 'guide') && state.user.role !== 'ADMIN') {
+      return failed(kind === 'guide' ? 'Chỉ Admin được tải ảnh cẩm nang.' : 'Chỉ Admin được tải ảnh feedback.');
+    }
     if (!file?.size) return failed('Tệp trống hoặc không đọc được. Hãy chọn lại tệp.');
     if (file.size > 45 * 1024 * 1024) return failed('Tệp vượt quá 45 MB. Hãy nén tệp hoặc dán link YouTube/TikTok.');
     const video = kind === 'video';
@@ -490,7 +507,9 @@
       const { data, error } = await sb.auth.getUser();
       if (error) return failed(/fetch|network|timeout|load failed/i.test(error.message) ? uploadError(error) : loginRequired);
       if (data?.user?.id !== uid || state.user?.id !== uid || state.user.is_banned) return failed(loginRequired);
-      const folder = kind === 'feedback' ? 'feedbacks' : `${uid}/${video ? 'videos' : 'images'}`;
+      const folder = kind === 'feedback' ? 'feedbacks'
+        : kind === 'guide' ? `${uid}/guides`
+        : `${uid}/${video ? 'videos' : 'images'}`;
       const key = Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16)).join('-');
       const path = `${folder}/${Date.now()}-${key}.${ext}`;
       const bucket = sb.storage.from('listings');
@@ -507,6 +526,7 @@
   const uploadListingImage = blob => uploadMedia(blob, 'image');
   const uploadListingVideo = file => uploadMedia(file, 'video');
   const uploadFeedbackImage = blob => uploadMedia(blob, 'feedback');
+  const uploadGuideImage = blob => uploadMedia(blob, 'guide');
 
 
   // ---------- Listings ----------
@@ -538,14 +558,25 @@
     };
 
     if (payload.id) {
+      const existing = state.adminListings.find((l) => l.id === payload.id)
+        || state.myListings.find((l) => l.id === payload.id)
+        || state.listings.find((l) => l.id === payload.id);
       if (isAdmin) {
-        if (payload.status) row.status = payload.status;
+        // Chỉ đổi status khi truyền trạng thái hợp lệ; giữ nguyên trạng thái cũ (vd: REJECTED) nếu bỏ trống.
+        const nextStatus = typeof payload.status === 'string' ? payload.status.trim() : '';
+        if (VALID_LISTING_STATUSES.has(nextStatus)) row.status = nextStatus;
         if (payload.seller_type) row.seller_type = payload.seller_type;
         if (typeof payload.is_pinned === 'boolean') row.is_pinned = payload.is_pinned;
         if (typeof payload.admin_note === 'string') row.admin_note = payload.admin_note.trim();
       }
       const { data, error } = await sb.from('listings').update(row).eq('id', payload.id).select(LISTING_SELECT).single();
       if (error) return { ok: false, message: error.message };
+      if (existing) {
+        const oldMedia = [...(Array.isArray(existing.images) ? existing.images : []), existing.video_url].filter(Boolean);
+        const newMedia = new Set([...row.images, row.video_url].filter(Boolean));
+        const removed = oldMedia.filter((u) => !newMedia.has(u));
+        if (removed.length) await removeStorageFilesBestEffort(removed, payload.id);
+      }
       await Promise.all([refreshPublicData(), refreshUserData()]);
       return { ok: true, data };
     }
@@ -575,18 +606,43 @@
   function extractStoragePath(rawUrl) {
     const u = String(rawUrl || '').trim();
     if (!u || !/^https?:\/\//i.test(u)) return null;
-    const cfgUrl = String(window.CCMB_SUPABASE_CONFIG?.url || '').replace(/\/+$/, '');
-    const marker = '/storage/v1/object/public/listings/';
-    if (cfgUrl && !u.startsWith(cfgUrl + marker)) return null;
-    const idx = u.indexOf(marker);
-    if (idx === -1) return null;
-    const rawPath = u.slice(idx + marker.length).split('?')[0].split('#')[0];
-    return rawPath ? decodeURIComponent(rawPath) : null;
+    try {
+      const parsed = new URL(u);
+      const cfgUrl = String(window.CCMB_SUPABASE_CONFIG?.url || '').trim().replace(/\/+$/, '');
+      if (cfgUrl) {
+        const cfgOrigin = new URL(cfgUrl).origin;
+        if (parsed.origin !== cfgOrigin) return null;
+      }
+      const match = parsed.pathname.match(/\/storage\/v1\/object\/(?:(?:public|authenticated)\/)?listings\/(.+)$/);
+      if (!match || !match[1]) return null;
+      const decoded = decodeURIComponent(match[1]).replace(/^\/+/, '');
+      if (!decoded || decoded.includes('\\') || decoded.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
+        return null;
+      }
+      // Hỗ trợ cả đường dẫn mới (<uid>/images/, <uid>/videos/, <uid>/guides/, feedbacks/) lẫn đường dẫn cũ trong bucket listings.
+      return decoded;
+    } catch {
+      return null;
+    }
   }
 
-  async function removeStorageFilesBestEffort(urls) {
+  function isPathReferencedElsewhere(path, excludeListingId = null) {
+    const lists = [state.listings, state.myListings, state.adminListings];
+    for (const arr of lists) {
+      if (!Array.isArray(arr)) continue;
+      for (const l of arr) {
+        if (excludeListingId && l.id === excludeListingId) continue;
+        const urls = [...(Array.isArray(l.images) ? l.images : []), l.video_url].filter(Boolean);
+        if (urls.some((u) => extractStoragePath(u) === path)) return true;
+      }
+    }
+    return false;
+  }
+
+  async function removeStorageFilesBestEffort(urls, excludeListingId = null) {
     if (!sb || !Array.isArray(urls) || !urls.length) return;
-    const paths = [...new Set(urls.map(extractStoragePath).filter(Boolean))];
+    const paths = [...new Set(urls.map(extractStoragePath).filter(Boolean))]
+      .filter((p) => !isPathReferencedElsewhere(p, excludeListingId));
     if (!paths.length) return;
     try {
       const { error } = await sb.storage.from('listings').remove(paths);
@@ -634,7 +690,7 @@
       : [];
     const { error } = await sb.from('listings').delete().eq('id', id);
     if (error) return { ok: false, message: error.message };
-    await removeStorageFilesBestEffort(mediaToClean);
+    await removeStorageFilesBestEffort(mediaToClean, id);
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true };
   }
@@ -1078,7 +1134,7 @@
     setCloneDraft,
     consumeCloneDraft,
     signIn, signUp, signOut, updateProfile,
-    uploadListingImage, uploadListingVideo, uploadFeedbackImage, drawPhotoWatermark, canvasToBestBlob,
+    uploadListingImage, uploadListingVideo, uploadFeedbackImage, uploadGuideImage, drawPhotoWatermark, canvasToBestBlob,
     saveListing, patchListing, deleteListing, incrementView,
     trackContactClick: (listingId, channel) => {
       if (!sb || !listingId || (channel !== 'zalo' && channel !== 'call')) return;

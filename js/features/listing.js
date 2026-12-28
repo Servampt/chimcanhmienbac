@@ -277,6 +277,7 @@
                       <option value="APPROVED" ${(!editListing || editListing.status === 'APPROVED') ? 'selected' : ''}>Đang bán (Công khai)</option>
                       <option value="RESERVED" ${editListing?.status === 'RESERVED' ? 'selected' : ''}>Đã cọc / Đang giữ</option>
                       <option value="PENDING" ${editListing?.status === 'PENDING' ? 'selected' : ''}>Chờ duyệt</option>
+                      <option value="REJECTED" ${editListing?.status === 'REJECTED' ? 'selected' : ''}>Từ chối</option>
                       <option value="SOLD" ${editListing?.status === 'SOLD' ? 'selected' : ''}>Đã bán</option>
                       <option value="HIDDEN" ${editListing?.status === 'HIDDEN' ? 'selected' : ''}>Đang ẩn</option>
                     </select>
@@ -713,8 +714,10 @@
           images: finalUrls
         };
         if (isAdmin) {
-          payload.seller_type = fd.get('seller_type') || 'SHOP';
-          payload.status = fd.get('status') || 'APPROVED';
+          payload.seller_type = fd.get('seller_type') || editListing?.seller_type || 'SHOP';
+          const selectedStatus = String(fd.get('status') || '').trim();
+          if (selectedStatus) payload.status = selectedStatus;
+          else if (isEdit && editListing?.status) payload.status = editListing.status;
           payload.is_pinned = Boolean(form.querySelector('[name="is_pinned"]')?.checked);
           payload.admin_note = String(fd.get('admin_note') || '').trim();
         }
