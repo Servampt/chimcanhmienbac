@@ -1,0 +1,219 @@
+// Care Guides SEO Hub (#/cam-nang & #/cam-nang/:slug) with XSS-safe Markdown parser.
+window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCardActions, normalize }) {
+  const util = window.CCMBUtil;
+  let searchQ = '';
+  let activeCat = '';
+  let activeSpecies = '';
+
+  function readingMinutes(text) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+    return Math.max(1, Math.round(words / 200));
+  }
+
+  function renderInline(raw) {
+    let out = esc(raw);
+    out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+      const safe = util.safeUrl(url);
+      if (!safe) return esc(label);
+      const ext = /^https?:/i.test(safe) && !safe.startsWith(location.origin);
+      return `<a href="${esc(safe)}" ${ext ? 'target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
+    });
+    out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+    return out;
+  }
+
+  function parseMarkdown(md) {
+    const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+    const html = [];
+    const toc = [];
+    let inList = false;
+
+    const closeList = () => {
+      if (inList) {
+        html.push('</ul>');
+        inList = false;
+      }
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeList();
+        continue;
+      }
+      const h2 = line.match(/^##\s+(.+)$/);
+      if (h2) {
+        closeList();
+        const text = h2[1].trim();
+        const id = 'sec-' + (toc.length + 1) + '-' + normalize(text).replace(/[^a-z0-9]+/g, '-').slice(0, 32);
+        toc.push({ id, text });
+        html.push(`<h2 id="${esc(id)}">${renderInline(text)}</h2>`);
+        continue;
+      }
+      const h3 = line.match(/^###\s+(.+)$/);
+      if (h3) {
+        closeList();
+        html.push(`<h3>${renderInline(h3[1].trim())}</h3>`);
+        continue;
+      }
+      const li = line.match(/^[-*]\s+(.+)$/);
+      if (li) {
+        if (!inList) {
+          html.push('<ul>');
+          inList = true;
+        }
+        html.push(`<li>${renderInline(li[1].trim())}</li>`);
+        continue;
+      }
+      const quote = line.match(/^>\s+(.+)$/);
+      if (quote) {
+        closeList();
+        html.push(`<blockquote>${renderInline(quote[1].trim())}</blockquote>`);
+        continue;
+      }
+      closeList();
+      html.push(`<p>${renderInline(line)}</p>`);
+    }
+    closeList();
+    return { html: html.join('\n'), toc };
+  }
+
+  function renderArticle(guide) {
+    const st = S.getState();
+    const { html, toc } = parseMarkdown(guide.content);
+    const mins = readingMinutes(guide.content);
+    const cover = util.image(guide.cover_image);
+    const sp = guide.related_species_id ? st.species.find((s) => s.id === guide.related_species_id) : null;
+    const related = guide.related_species_id
+      ? st.listings.filter((l) => l.status !== 'SOLD' && (l.species_id === guide.related_species_id || l.item_type === 'ACCESSORY')).slice(0, 4)
+      : [];
+    const shareUrl = `${location.origin}/share?guide=${encodeURIComponent(guide.slug)}`;
+    const c = st.settings.contact || {};
+
+    appEl.innerHTML = `<section class="section fade-in"><div class="container guide-article-wrap">
+      <div class="guide-crumb">
+        <a href="#/cam-nang">${ic('chevronLeft', 15)} Tất cả cẩm nang</a>
+        <button type="button" class="btn btn-sm btn-outline" id="guide-share-btn">${ic('share', 14)} Chia sẻ bài</button>
+      </div>
+      <article class="guide-article">
+        <div class="guide-meta">
+          ${guide.category ? `<span class="badge badge-shop">${esc(guide.category)}</span>` : ''}
+          ${sp ? `<span class="badge badge-muted">${esc(sp.name)}</span>` : ''}
+          <span class="text-muted">${ic('clock', 14)} ${mins} phút đọc</span>
+          ${guide.updated_at ? `<span class="text-muted">Cập nhật ${esc(new Date(guide.updated_at).toLocaleDateString('vi-VN'))}</span>` : ''}
+        </div>
+        <h1>${esc(guide.title)}</h1>
+        ${guide.summary ? `<p class="guide-lead">${esc(guide.summary)}</p>` : ''}
+        ${cover ? `<figure class="guide-cover"><img src="${esc(cover)}" alt="${esc(guide.title)}" /></figure>` : ''}
+        ${toc.length >= 2 ? `<nav class="guide-toc" aria-label="Mục lục"><strong>Nội dung chính</strong><ol>${toc.map((t) => `<li><a href="#${esc(t.id)}" data-toc-id="${esc(t.id)}">${esc(t.text)}</a></li>`).join('')}</ol></nav>` : ''}
+        <div class="guide-prose">${html}</div>
+        <div class="guide-cta-box">
+          <div>
+            <strong>Cần tư vấn riêng về ${esc(sp?.name || 'chế độ chăm chim')}?</strong>
+            <p class="text-muted">Nhắn Zalo để ${esc(c.contact_name || 'Ms Phượng')} hỗ trợ chọn cám, lồng và chế độ nuôi phù hợp.</p>
+          </div>
+          <a href="${esc(c.zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Zalo ${esc(c.hotline || '0985290542')}</a>
+        </div>
+      </article>
+      ${related.length ? `<section class="mt-4">
+        <div class="section-head"><div><h2>Chim &amp; Phụ kiện liên quan đang bán</h2><p>Gợi ý thực tế từ chợ chimcanhmienbac</p></div></div>
+        <div class="listing-grid">${related.map((l) => renderCard(l, 'grid')).join('')}</div>
+      </section>` : ''}
+    </div></section>`;
+
+    bindCardActions(appEl);
+    document.getElementById('guide-share-btn')?.addEventListener('click', () => copyText(shareUrl, 'Đã sao chép link chia sẻ bài viết!'));
+    appEl.querySelectorAll('[data-toc-id]').forEach((a) => a.addEventListener('click', (e) => {
+      e.preventDefault();
+      document.getElementById(a.dataset.tocId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+  }
+
+  function renderHub() {
+    const st = S.getState();
+    const guides = Array.isArray(st.guides) ? st.guides : [];
+    const cats = [...new Set(guides.map((g) => g.category).filter(Boolean))];
+    const q = normalize(searchQ);
+    const filtered = guides.filter((g) =>
+      (!activeCat || g.category === activeCat) &&
+      (!activeSpecies || g.related_species_id === activeSpecies) &&
+      (!q || normalize([g.title, g.summary, g.category].join(' ')).includes(q))
+    );
+
+    appEl.innerHTML = `<section class="section fade-in"><div class="container">
+      <div class="section-head">
+        <div>
+          <h2>Cẩm nang nuôi chim</h2>
+          <p>Kiến thức chăm chim, vào cám, chọn lồng &amp; xử lý chim mới nhận gửi xe từ <strong>chimcanhmienbac</strong>.</p>
+        </div>
+        <a href="#/kinh-nghiem" class="btn btn-outline btn-sm">Mẹo nhanh cơ bản</a>
+      </div>
+      ${guides.length ? `
+        <div class="guides-toolbar">
+          <input type="search" class="input" id="guide-search" value="${esc(searchQ)}" placeholder="Tìm bài viết..." aria-label="Tìm bài viết cẩm nang" />
+          <select class="select" id="guide-species" aria-label="Lọc theo loài chim">
+            <option value="">Tất cả loài</option>
+            ${st.species.filter((s) => s.is_active !== false).map((s) => `<option value="${esc(s.id)}" ${activeSpecies === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+          </select>
+        </div>
+        ${cats.length ? `<div class="tabs mb-3">
+          <button type="button" class="tab-btn ${!activeCat ? 'active' : ''}" data-gcat="">Tất cả (${guides.length})</button>
+          ${cats.map((c) => `<button type="button" class="tab-btn ${activeCat === c ? 'active' : ''}" data-gcat="${esc(c)}">${esc(c)}</button>`).join('')}
+        </div>` : ''}
+        ${filtered.length ? `<div class="guides-grid">
+          ${filtered.map((g) => {
+            const cover = util.image(g.cover_image);
+            const mins = readingMinutes(g.content);
+            return `<a class="guide-mag-card" href="#/cam-nang/${encodeURIComponent(g.slug)}">
+              <div class="guide-mag-img">${cover ? `<img src="${esc(cover)}" alt="${esc(g.title)}" loading="lazy" decoding="async" />` : `<div class="media-placeholder">${ic('bookmark', 34)}</div>`}</div>
+              <div class="guide-mag-body">
+                <div class="guide-meta">${g.category ? `<span class="badge badge-shop">${esc(g.category)}</span>` : ''}<small class="text-muted">${mins} phút đọc</small></div>
+                <h3>${esc(g.title)}</h3>
+                ${g.summary ? `<p>${esc(g.summary)}</p>` : ''}
+              </div>
+            </a>`;
+          }).join('')}
+        </div>` : `<div class="empty-state"><h3>Không tìm thấy bài phù hợp</h3><p>Thử đổi từ khóa hoặc xóa bộ lọc danh mục.</p></div>`}
+      ` : `<div class="empty-state">
+        <div class="emoji">${ic('bookmark', 30)}</div>
+        <h3>Chuyên mục cẩm nang đang cập nhật</h3>
+        <p>${st.v3Ready ? 'Hiện chưa có bài viết nào được xuất bản.' : 'Cẩm nang sẽ hiển thị sau khi Admin kích hoạt dữ liệu V3.'} Trong lúc chờ, bạn có thể xem nhanh các lưu ý chăm chim cơ bản.</p>
+        <div class="flex-gap mt-2" style="justify-content:center;">
+          <a href="#/kinh-nghiem" class="btn btn-primary">Xem kinh nghiệm cơ bản</a>
+          <a href="#/" class="btn btn-outline">Về chợ chim</a>
+        </div>
+      </div>`}
+    </div></section>`;
+
+    document.getElementById('guide-search')?.addEventListener('input', (e) => {
+      searchQ = e.target.value;
+      renderHub();
+      const inp = document.getElementById('guide-search');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    });
+    document.getElementById('guide-species')?.addEventListener('change', (e) => {
+      activeSpecies = e.target.value;
+      renderHub();
+    });
+    appEl.querySelectorAll('[data-gcat]').forEach((b) => b.addEventListener('click', () => {
+      activeCat = b.dataset.gcat || '';
+      renderHub();
+    }));
+  }
+
+  return function renderGuides(slug = '') {
+    if (slug) {
+      const target = (S.getState().guides || []).find((g) => g.slug === slug);
+      if (target) return renderArticle(target);
+      appEl.innerHTML = `<section class="section"><div class="container"><div class="empty-state">
+        <h3>Không tìm thấy bài viết</h3>
+        <p>Bài viết có thể đang ẩn hoặc đường dẫn không đúng.</p>
+        <a href="#/cam-nang" class="btn btn-primary mt-2">Về trang Cẩm nang</a>
+      </div></div></section>`;
+      return;
+    }
+    renderHub();
+  };
+};

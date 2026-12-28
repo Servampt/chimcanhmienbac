@@ -18,7 +18,8 @@
   function safeUrl(u) {
     const val = String(u || '').trim();
     if (!val) return '';
-    if (/^https?:\/\//i.test(val) || /^tel:/i.test(val)) return val;
+    if (/^https?:\/\//i.test(val)) return window.CCMBUtil.safeUrl(val);
+    if (val === 'tel:' + window.CCMB_DEFAULTS.contact.hotline) return val;
     if (/^0\d{8,10}$/.test(val.replace(/\s+/g, ''))) return `https://zalo.me/${val.replace(/\s+/g, '')}`;
     return '';
   }

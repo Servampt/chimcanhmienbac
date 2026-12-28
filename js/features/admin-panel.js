@@ -6,7 +6,7 @@
 
 (function () {
   let activeTab = 'overview';
-  let listingFilter = { status: '', q: '' };
+  let listingFilter = { status: '', q: '', health: '' };
   let selectedIds = new Set();
 
   function esc(str) {
@@ -36,7 +36,8 @@
   }
 
   function csvCell(val) {
-    const s = String(val ?? '');
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   }
@@ -135,6 +136,7 @@
             <button class="tab-btn ${activeTab === 'users' ? 'active' : ''}" data-atab="users">Thành viên</button>
             <button class="tab-btn ${activeTab === 'comments' ? 'active' : ''}" data-atab="comments">Bình luận (${st.adminComments.length})</button>
             <button class="tab-btn ${activeTab === 'feedbacks' ? 'active' : ''}" data-atab="feedbacks">Feedback (${st.adminFeedbacks.length})</button>
+            <button class="tab-btn ${activeTab === 'guides' ? 'active' : ''}" data-atab="guides">Cẩm nang (${st.adminGuides.length})</button>
             <button class="tab-btn ${activeTab === 'inbox' ? 'active' : ''}" data-atab="inbox">Liên hệ &amp; Báo cáo ${(countNewCt + countOpenRp) ? `<span class="badge badge-danger">${countNewCt + countOpenRp}</span>` : ''}</button>
           </div>
 
@@ -155,6 +157,17 @@
     const body = document.getElementById('adm-tab-body');
 
     if (activeTab === 'overview') {
+      const hasBase64 = (l) => Array.isArray(l.images) && l.images.some((u) => /^data:image\//i.test(String(u || '')));
+      const noImg = (l) => !Array.isArray(l.images) || !l.images.filter(Boolean).length;
+      const noVid = (l) => !String(l.video_url || '').trim();
+      const noProfile = (l) => l.item_type === 'BIRD' && (!l.bird_profile || !Object.values(l.bird_profile).some((v) => String(v || '').trim()));
+      const healthRows = [
+        ['base64', 'Tin còn ảnh base64 cũ', allListings.filter(hasBase64).length, 'Nên thay bằng ảnh Storage'],
+        ['missing_img', 'Tin thiếu ảnh', allListings.filter(noImg).length, 'Thêm ảnh thật để tăng chốt đơn'],
+        ['missing_video', 'Tin thiếu video', allListings.filter(noVid).length, 'Thêm clip để hiện ở #/clip'],
+        ['pending', 'Tin đang chờ duyệt', countPending, 'Cần duyệt hoặc từ chối'],
+        ['missing_profile', 'Tin chim chưa có Hồ sơ cá thể', allListings.filter(noProfile).length, 'Bổ sung độ thuần, cám, vùng miền']
+      ];
       body.innerHTML = `
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-icon green">🟢</div><div><div class="val tabular">${countActive}</div><div class="lbl">Tin đang bán</div></div></div>
@@ -163,6 +176,18 @@
           <div class="stat-card"><div class="stat-icon green">📩</div><div><div class="val tabular">${countNewCt}</div><div class="lbl">Liên hệ mới</div></div></div>
           <div class="stat-card"><div class="stat-icon amber">🚩</div><div><div class="val tabular">${countOpenRp}</div><div class="lbl">Báo cáo vi phạm</div></div></div>
           <div class="stat-card"><div class="stat-icon green">🐦</div><div><div class="val tabular">${st.species.length}</div><div class="lbl">Loài chim</div></div></div>
+        </div>
+        <div class="card-panel mt-3">
+          <h3>Sức khỏe dữ liệu</h3>
+          <p class="text-muted mt-1 mb-2">Số liệu thật trên ${allListings.length} tin đang tải. Bấm <strong>Lọc nhanh</strong> để xử lý ngay.</p>
+          <div class="health-grid">
+            ${healthRows.map(([key, label, count, hint]) => `
+              <div class="health-card ${count ? 'has-items' : ''}">
+                <div><strong class="tabular">${count}</strong> <span>${esc(label)}</span><small class="text-muted">${esc(hint)}</small></div>
+                <button type="button" class="btn btn-sm btn-outline" data-health="${esc(key)}">Lọc nhanh</button>
+              </div>
+            `).join('')}
+          </div>
         </div>
         <div class="card-panel mt-3">
           <h3>Sao lưu dữ liệu</h3>
@@ -181,6 +206,12 @@
           </p>
         </div>
       `;
+      body.querySelectorAll('[data-health]').forEach((btn) => btn.addEventListener('click', () => {
+        listingFilter.health = btn.dataset.health || '';
+        listingFilter.status = listingFilter.health === 'pending' ? 'PENDING' : '';
+        activeTab = 'listings';
+        rerender();
+      }));
       document.getElementById('adm-export-json')?.addEventListener('click', () => {
         if (S.getState().user?.role !== 'ADMIN') return;
         const cur = S.getState();
@@ -207,8 +238,14 @@
         showToast(`Đã tải ${filename}`, 'success');
       });
     } else if (activeTab === 'listings') {
+      const hasBase64 = (l) => Array.isArray(l.images) && l.images.some((u) => /^data:image\//i.test(String(u || '')));
       const filtered = allListings.filter((l) => {
         if (listingFilter.status && l.status !== listingFilter.status) return false;
+        if (listingFilter.health === 'base64' && !hasBase64(l)) return false;
+        if (listingFilter.health === 'missing_img' && Array.isArray(l.images) && l.images.filter(Boolean).length) return false;
+        if (listingFilter.health === 'missing_video' && String(l.video_url || '').trim()) return false;
+        if (listingFilter.health === 'pending' && l.status !== 'PENDING') return false;
+        if (listingFilter.health === 'missing_profile' && !(l.item_type === 'BIRD' && (!l.bird_profile || !Object.values(l.bird_profile).some((v) => String(v || '').trim())))) return false;
         if (listingFilter.q) {
           const q = listingFilter.q.toLowerCase();
           if (![l.code, l.title, l.province, l.district, l.profiles?.full_name].some((v) => String(v || '').toLowerCase().includes(q))) return false;
@@ -227,8 +264,21 @@
             <option value="REJECTED" ${listingFilter.status === 'REJECTED' ? 'selected' : ''}>Từ chối</option>
             <option value="HIDDEN" ${listingFilter.status === 'HIDDEN' ? 'selected' : ''}>Đang ẩn</option>
           </select>
-          <button type="button" class="btn btn-primary btn-sm" id="adm-bulk-approve">Duyệt đã chọn (${selectedIds.size})</button>
-          <button type="button" class="btn btn-danger btn-sm" id="adm-bulk-reject">Từ chối đã chọn</button>
+          ${listingFilter.health ? `<button type="button" class="btn btn-sm btn-outline" id="adm-clear-health">Bỏ lọc: ${esc(listingFilter.health)} ×</button>` : ''}
+        </div>
+        <div class="admin-bulk-bar" id="adm-bulk-bar" ${selectedIds.size ? '' : 'hidden'}>
+          <strong class="tabular">Đã chọn ${selectedIds.size} tin</strong>
+          <div class="flex-gap" style="flex-wrap:wrap;gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" id="adm-bulk-approve">Còn hàng / Duyệt</button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-reserved">Đã cọc</button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-sold">Đã bán</button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-pin">Ghim</button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-unpin">Bỏ ghim</button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-lock">Khóa BL</button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-unlock">Mở BL</button>
+            <button type="button" class="btn btn-accent btn-sm" data-bulk-poster id="adm-bulk-poster">Poster Lô Chim (2–4)</button>
+            <button type="button" class="btn btn-danger btn-sm" id="adm-bulk-reject">Từ chối</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
@@ -265,32 +315,49 @@
           </table>
         </div>
       `;
+      document.getElementById('adm-clear-health')?.addEventListener('click', () => { listingFilter.health = ''; rerender(); });
       document.getElementById('adm-lq').addEventListener('change', (e) => { listingFilter.q = e.target.value; rerender(); });
       document.getElementById('adm-ls').addEventListener('change', (e) => { listingFilter.status = e.target.value; rerender(); });
       document.getElementById('adm-sel-all').addEventListener('change', (e) => {
         selectedIds = e.target.checked ? new Set(filtered.map((x) => x.id)) : new Set();
         rerender();
       });
+      const syncBulkBar = () => {
+        const bar = document.getElementById('adm-bulk-bar');
+        if (!bar) return;
+        bar.hidden = !selectedIds.size;
+        const lbl = bar.querySelector('strong');
+        if (lbl) lbl.textContent = `Đã chọn ${selectedIds.size} tin`;
+      };
       body.querySelectorAll('[data-sel]').forEach((cb) => {
         cb.addEventListener('change', () => {
           const id = cb.getAttribute('data-sel');
           if (cb.checked) selectedIds.add(id); else selectedIds.delete(id);
-          document.getElementById('adm-bulk-approve').textContent = `Duyệt đã chọn (${selectedIds.size})`;
+          syncBulkBar();
         });
       });
-      document.getElementById('adm-bulk-approve').addEventListener('click', async () => {
+      const runBulk = async (patch, msg) => {
         if (!selectedIds.size) return showToast('Chưa chọn tin nào.');
-        for (const id of selectedIds) await S.patchListing(id, { status: 'APPROVED' });
+        const res = S.bulkPatchListings ? await S.bulkPatchListings([...selectedIds], patch) : { ok: false, message: 'Chưa sẵn sàng.' };
+        if (!res.ok) return showToast(res.message, 'error');
         selectedIds.clear();
-        showToast('Đã duyệt các tin đã chọn!', 'success');
+        showToast(msg || res.message, 'success');
         rerender();
-      });
-      document.getElementById('adm-bulk-reject').addEventListener('click', async () => {
-        if (!selectedIds.size) return showToast('Chưa chọn tin nào.');
-        for (const id of selectedIds) await S.patchListing(id, { status: 'REJECTED' });
-        selectedIds.clear();
-        showToast('Đã từ chối các tin đã chọn.');
-        rerender();
+      };
+      document.getElementById('adm-bulk-approve')?.addEventListener('click', () => runBulk({ status: 'APPROVED' }, 'Đã chuyển sang Còn hàng / Duyệt!'));
+      document.getElementById('adm-bulk-reserved')?.addEventListener('click', () => runBulk({ status: 'RESERVED' }, 'Đã chuyển sang Đã cọc!'));
+      document.getElementById('adm-bulk-sold')?.addEventListener('click', () => runBulk({ status: 'SOLD' }, 'Đã chuyển sang Đã bán!'));
+      document.getElementById('adm-bulk-pin')?.addEventListener('click', () => runBulk({ is_pinned: true }, 'Đã ghim các tin đã chọn!'));
+      document.getElementById('adm-bulk-unpin')?.addEventListener('click', () => runBulk({ is_pinned: false }, 'Đã bỏ ghim các tin đã chọn!'));
+      document.getElementById('adm-bulk-lock')?.addEventListener('click', () => runBulk({ comments_locked: true }, 'Đã khóa bình luận!'));
+      document.getElementById('adm-bulk-unlock')?.addEventListener('click', () => runBulk({ comments_locked: false }, 'Đã mở bình luận!'));
+      document.getElementById('adm-bulk-reject')?.addEventListener('click', () => runBulk({ status: 'REJECTED' }, 'Đã từ chối các tin đã chọn.'));
+      document.getElementById('adm-bulk-poster')?.addEventListener('click', () => {
+        const picked = allListings.filter((l) => selectedIds.has(l.id));
+        if (picked.length < 2 || picked.length > 4) {
+          return showToast('Vui lòng tick chọn từ 2 đến 4 tin để tạo Poster Lô Chim.', 'error');
+        }
+        window.CCMBShareCard?.openBatch?.({ listings: picked, S, openModal, closeModal, showToast });
       });
       body.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => {
         await S.patchListing(b.getAttribute('data-ok'), { status: 'APPROVED' });
@@ -561,6 +628,17 @@
         showToast(res.ok ? 'Đã lưu thông tin liên hệ!' : res.message, res.ok ? 'success' : 'error');
         window.CCMBSocial?.renderFloatingMenu?.(S);
       });
+      document.getElementById('adm-posting-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const form = e.target;
+        const res = await S.saveSetting('posting', {
+          allow_user_posting: Boolean(form.querySelector('[name="allow_user_posting"]')?.checked),
+          require_admin_approval: Boolean(form.querySelector('[name="require_admin_approval"]')?.checked),
+          auto_publish_shop: Boolean(form.querySelector('[name="auto_publish_shop"]')?.checked),
+          allow_anonymous_comments: Boolean(form.querySelector('[name="allow_anonymous_comments"]')?.checked)
+        });
+        showToast(res.ok ? 'Đã lưu cấu hình kiểm duyệt!' : res.message, res.ok ? 'success' : 'error');
+      });
       document.getElementById('adm-policy-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -568,6 +646,135 @@
         const res = await S.saveSetting('shipping_policy', { title: String(fd.get('title') || '').trim(), items });
         showToast(res.ok ? 'Đã lưu chính sách giao dịch!' : res.message, res.ok ? 'success' : 'error');
       });
+    } else if (activeTab === 'guides') {
+      const guides = Array.isArray(st.adminGuides) ? st.adminGuides : [];
+      const openGuideModal = (item = null) => {
+        const isEdit = Boolean(item?.id);
+        openModal(`
+          <div class="modal-head"><h3>${isEdit ? 'Sửa bài Cẩm nang' : '+ Thêm bài Cẩm nang'}</h3><button class="icon-btn" type="button" data-close-modal>✕</button></div>
+          <form id="gd-form">
+            <div class="field mb-2"><label>Tiêu đề <span class="req">*</span></label><input class="input" name="title" value="${esc(item?.title || '')}" required placeholder="VD: Cách vào cám cho Chào Mào mộc" /></div>
+            <div class="form-grid-2 mb-2">
+              <div class="field"><label>Slug URL (tùy chọn)</label><input class="input" name="slug" value="${esc(item?.slug || '')}" placeholder="cach-vao-cam-chao-mao" /></div>
+              <div class="field"><label>Danh mục</label><input class="input" name="category" value="${esc(item?.category || '')}" placeholder="Dinh dưỡng / Chăm lông" /></div>
+            </div>
+            <div class="field mb-2">
+              <label>Loài chim liên quan (tự gợi ý chim đang bán)</label>
+              <select class="select" name="related_species_id">
+                <option value="">— Không gắn riêng loài —</option>
+                ${st.species.map((s) => `<option value="${esc(s.id)}" ${item?.related_species_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field mb-2">
+              <label>Ảnh bìa (tải lên Storage &lt;uid&gt;/guides/ có watermark hoặc dán URL)</label>
+              <input type="file" class="input" id="gd-file" accept="image/*" style="padding:7px 10px;" />
+              <input class="input mt-1" id="gd-cover" name="cover_image" value="${esc(item?.cover_image || '')}" placeholder="https://..." />
+            </div>
+            <div class="field mb-2"><label>Tóm tắt ngắn</label><input class="input" name="summary" value="${esc(item?.summary || '')}" placeholder="Hiển thị trên thẻ bài và SEO Google" /></div>
+            <div class="field mb-2"><label>Nội dung (hỗ trợ Markdown: ## Tiêu đề, **đậm**, - danh sách)</label><textarea class="textarea" name="content" rows="7" placeholder="## Chuẩn bị...">${esc(item?.content || '')}</textarea></div>
+            <label class="checkbox-row mb-3"><input type="checkbox" name="is_published" ${item?.is_published ? 'checked' : ''} /> Xuất bản công khai (hiện ở #/cam-nang &amp; sitemap)</label>
+            <button type="submit" class="btn btn-primary" style="width:100%;" id="gd-submit-btn">${isEdit ? 'Lưu bài viết' : 'Tạo bài viết'}</button>
+          </form>
+        `);
+        document.getElementById('gd-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const btn = document.getElementById('gd-submit-btn');
+          btn.disabled = true;
+          btn.textContent = 'Đang lưu...';
+          try {
+            let coverUrl = document.getElementById('gd-cover').value.trim();
+            const file = document.getElementById('gd-file').files?.[0];
+            if (file) {
+              const img = await new Promise((res, rej) => {
+                const r = new FileReader();
+                r.onerror = () => rej(new Error('Không đọc được ảnh.'));
+                r.onload = () => {
+                  const im = new Image();
+                  im.onerror = () => rej(new Error('Ảnh không hợp lệ.'));
+                  im.onload = () => res(im);
+                  im.src = r.result;
+                };
+                r.readAsDataURL(file);
+              });
+              const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.round(img.width * scale);
+              canvas.height = Math.round(img.height * scale);
+              canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+              S.drawPhotoWatermark?.(canvas);
+              const out = await S.canvasToBestBlob(canvas, 0.8);
+              const up = await S.uploadGuideImage(out.blob);
+              if (!up.ok) throw new Error(up.message || 'Không tải được ảnh bìa.');
+              coverUrl = up.url;
+            }
+            const fd = Object.fromEntries(new FormData(ev.target).entries());
+            const res = await S.saveGuide({
+              id: isEdit ? item.id : undefined,
+              title: fd.title,
+              slug: fd.slug,
+              category: fd.category,
+              related_species_id: fd.related_species_id || null,
+              cover_image: coverUrl,
+              summary: fd.summary,
+              content: fd.content,
+              is_published: Boolean(ev.target.querySelector('[name="is_published"]').checked)
+            });
+            if (!res.ok) throw new Error(res.message);
+            closeModal();
+            showToast(isEdit ? 'Đã cập nhật bài viết!' : 'Đã tạo bài cẩm nang!', 'success');
+            rerender();
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = isEdit ? 'Lưu bài viết' : 'Tạo bài viết';
+            showToast(err.message || 'Lỗi lưu bài viết.', 'error');
+          }
+        });
+      };
+      body.innerHTML = `
+        <div class="mb-2 flex-between">
+          <p class="text-muted" style="margin:0;">Quản lý bài viết SEO tại <code>#/cam-nang</code> (tự thêm vào <code>sitemap.xml</code> khi xuất bản).</p>
+          <button class="btn btn-primary btn-sm" id="adm-add-guide" ${!st.v3Ready ? 'disabled' : ''}>+ Viết bài mới</button>
+        </div>
+        ${!st.v3Ready ? `<div class="setup-banner mb-2"><span>Cần chạy file <code>supabase/migration_v3_flagship.sql</code> trên Supabase để tạo bảng <code>care_guides</code>.</span></div>` : ''}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tiêu đề</th><th>Danh mục</th><th>Trạng thái</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              ${guides.length ? guides.map((g) => `
+                <tr>
+                  <td><strong>${esc(g.title)}</strong><div class="text-muted" style="font-size:0.78rem;">/cam-nang/${esc(g.slug)}</div></td>
+                  <td>${esc(g.category || '—')}</td>
+                  <td>${g.is_published ? '<span class="badge badge-ok">Đã xuất bản</span>' : '<span class="badge badge-muted">Bản nháp</span>'}</td>
+                  <td>${g.updated_at ? esc(new Date(g.updated_at).toLocaleDateString('vi-VN')) : '—'}</td>
+                  <td>
+                    <div class="flex-gap" style="gap:4px;">
+                      <button class="btn btn-sm btn-outline" data-gd-edit="${esc(g.id)}">Sửa</button>
+                      <button class="btn btn-sm btn-danger" data-gd-del="${esc(g.id)}" data-u="${esc(g.cover_image || '')}">Xóa</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : `<tr><td colspan="5" class="text-muted" style="text-align:center;">Chưa có bài viết cẩm nang.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('adm-add-guide')?.addEventListener('click', () => openGuideModal());
+      body.querySelectorAll('[data-gd-edit]').forEach((b) => b.addEventListener('click', () => {
+        openGuideModal(guides.find((g) => g.id === b.dataset.gdEdit));
+      }));
+      body.querySelectorAll('[data-gd-del]').forEach((b) => b.addEventListener('click', () => {
+        openConfirmModal({
+          title: 'Xóa bài cẩm nang?',
+          message: 'Bài viết và ảnh bìa trên Storage sẽ bị xóa vĩnh viễn.',
+          confirmLabel: 'Xóa ngay',
+          danger: true,
+          onConfirm: async () => {
+            const res = await S.deleteGuide(b.dataset.gdDel, b.dataset.u);
+            showToast(res.ok ? 'Đã xóa bài viết.' : res.message, res.ok ? 'success' : 'error');
+            if (res.ok) rerender();
+          }
+        });
+      }));
     } else if (activeTab === 'feedbacks') {
       const compressFb = (file, watermark = true) => new Promise((resolve, reject) => {
         const reader = new FileReader();

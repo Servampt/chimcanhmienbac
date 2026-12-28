@@ -1,0 +1,210 @@
+// Full-screen vertical Reels feed (#/clip).
+window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, copyText, buildInquiryMessage }) {
+  const util = window.CCMBUtil;
+  let observer = null;
+  let activeSpecies = '';
+  let muted = true;
+
+  function unmount() {
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    appEl.querySelectorAll('.reel video').forEach((v) => {
+      try { v.pause(); } catch {}
+    });
+  }
+
+  function videoListings() {
+    return S.getState().listings.filter((l) =>
+      ['APPROVED', 'RESERVED'].includes(l.status) &&
+      util.video(l.video_url)
+    );
+  }
+
+  function renderMedia(l) {
+    const info = util.video(l.video_url);
+    if (!info) return '';
+    const poster = util.image(l.images?.[0]);
+    if (info.type === 'file') {
+      return `<video class="reel-video" src="${esc(info.url)}" ${poster ? `poster="${esc(poster)}"` : ''} playsinline loop preload="metadata" ${muted ? 'muted' : ''}></video>`;
+    }
+    if (info.type === 'youtube') {
+      return `<div class="reel-embed"><iframe data-src="https://www.youtube.com/embed/${esc(info.id)}?rel=0&playsinline=1&enablejsapi=1&autoplay=1&mute=${muted ? 1 : 0}" title="Video ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+    }
+    if (info.type === 'tiktok') {
+      return `<div class="reel-embed"><iframe data-src="https://www.tiktok.com/player/v1/${esc(info.id)}?muted=${muted ? 1 : 0}" title="Video TikTok ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+    }
+    return '';
+  }
+
+  function renderEmpty(allCount) {
+    const st = S.getState();
+    const c = st.settings.contact || {};
+    const isAdmin = st.user?.role === 'ADMIN';
+    return `<div class="reels-shell">
+      <div class="reels-top">
+        <a href="#/" class="reel-exit" aria-label="Thoát rạp video">${ic('chevronLeft', 20)} Thoát</a>
+        <strong class="reels-brand">${ic('play', 16)} Clip hót</strong>
+      </div>
+      <div class="reels-empty">
+        <div class="reels-empty-icon">${ic('video', 38)}</div>
+        <h2>${allCount ? 'Chưa có clip cho loài này' : 'Chưa có video chim hót nào'}</h2>
+        <p>${allCount
+          ? 'Thử chọn loài khác hoặc quay lại danh sách tất cả clip đang có.'
+          : 'Các tin có clip thực tế sẽ tự động xuất hiện tại đây để bạn nghe giọng trước khi chốt.'}</p>
+        <div class="reels-empty-actions">
+          ${activeSpecies ? `<button type="button" class="btn btn-outline-light" id="reel-reset-sp">Xem tất cả loài</button>` : ''}
+          <a href="#/" class="btn btn-primary">Xem chim đang bán</a>
+          <a href="${esc(c.zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn ${esc(c.contact_name || 'Ms Phượng')} xin clip</a>
+          ${isAdmin ? `<a href="#/dang-tin" class="btn btn-outline-light">${ic('plus', 15)} Đăng tin kèm video</a>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    unmount();
+    const st = S.getState();
+    const all = videoListings();
+    const speciesMap = new Map();
+    all.forEach((l) => {
+      if (l.species_id && l.species?.name) speciesMap.set(l.species_id, l.species.name);
+    });
+    const list = activeSpecies ? all.filter((l) => l.species_id === activeSpecies) : all;
+
+    if (!list.length) {
+      appEl.innerHTML = renderEmpty(all.length);
+      document.getElementById('reel-reset-sp')?.addEventListener('click', () => {
+        activeSpecies = '';
+        render();
+      });
+      return;
+    }
+
+    const c = st.settings.contact || {};
+    appEl.innerHTML = `<div class="reels-shell">
+      <div class="reels-top">
+        <a href="#/" class="reel-exit" aria-label="Thoát rạp video">${ic('chevronLeft', 20)} <span>Thoát</span></a>
+        <div class="reels-chips" role="tablist" aria-label="Lọc clip theo loài">
+          <button type="button" class="reel-chip ${!activeSpecies ? 'active' : ''}" data-reel-sp="">Tất cả (${all.length})</button>
+          ${[...speciesMap.entries()].map(([id, name]) =>
+            `<button type="button" class="reel-chip ${activeSpecies === id ? 'active' : ''}" data-reel-sp="${esc(id)}">${esc(name)}</button>`
+          ).join('')}
+        </div>
+        <button type="button" class="reel-mute" id="reel-mute-btn" aria-label="${muted ? 'Bật tiếng' : 'Tắt tiếng'}" aria-pressed="${!muted}">
+          ${muted ? '🔇' : '🔊'}
+        </button>
+      </div>
+      <div class="reel-track" id="reel-track">
+        ${list.map((l) => {
+          const isFav = st.favorites.has(l.id);
+          const extraPrice = util.priceExtra(l);
+          const badge = l.status === 'RESERVED' ? '<span class="reel-badge warn">Đã cọc</span>' : l.seller_type === 'SHOP' ? '<span class="reel-badge ok">Shop chính chủ</span>' : '';
+          const vInfo = util.video(l.video_url);
+          const area = [l.district, l.province].filter(Boolean).join(', ');
+          return `<article class="reel" data-reel-id="${esc(l.id)}">
+            <div class="reel-stage" data-reel-toggle>
+              ${renderMedia(l)}
+              ${vInfo?.type === 'file' ? `<span class="reel-pause-hint" aria-hidden="true">${ic('play', 34)}</span>` : ''}
+            </div>
+            <div class="reel-scrim"></div>
+            <div class="reel-side">
+              <button type="button" class="reel-act ${isFav ? 'active' : ''}" data-fav-id="${esc(l.id)}" aria-label="Lưu yêu thích" aria-pressed="${isFav}">
+                ${ic(isFav ? 'heartFilled' : 'heart', 22)}
+                <small>${isFav ? 'Đã lưu' : 'Lưu'}</small>
+              </button>
+              <button type="button" class="reel-act" data-reel-share="${esc(l.id)}" aria-label="Chia sẻ tin">
+                ${ic('share', 21)}
+                <small>Chia sẻ</small>
+              </button>
+              ${vInfo?.url ? `<a class="reel-act" href="${esc(vInfo.url)}" target="_blank" rel="noopener noreferrer" aria-label="Mở link video gốc">
+                ${ic('globe', 20)}
+                <small>Gốc</small>
+              </a>` : ''}
+            </div>
+            <div class="reel-info">
+              <div class="reel-meta">${badge}${l.species?.name ? `<span>${esc(l.species.name)}</span>` : ''}${area ? `<span>${esc(area)}</span>` : ''}</div>
+              <h2>${esc(l.title)}</h2>
+              <div class="reel-price tabular"><strong>${esc(S.formatVND(l.price, l.price_negotiable))}</strong>${extraPrice}</div>
+              <div class="reel-ctas">
+                <a class="btn btn-zalo" href="${esc(c.zalo_url)}" target="_blank" rel="noopener noreferrer" data-reel-zalo="${esc(l.id)}">${ic('zalo', 18)} Chốt Zalo con này</a>
+                <a class="btn btn-outline-light" href="#/tin/${esc(l.id)}">Xem chi tiết</a>
+              </div>
+            </div>
+          </article>`;
+        }).join('')}
+      </div>
+    </div>`;
+
+    appEl.querySelectorAll('[data-reel-sp]').forEach((btn) => btn.addEventListener('click', () => {
+      activeSpecies = btn.dataset.reelSp || '';
+      render();
+    }));
+
+    document.getElementById('reel-mute-btn')?.addEventListener('click', (e) => {
+      muted = !muted;
+      const b = e.currentTarget;
+      b.textContent = muted ? '🔇' : '🔊';
+      b.setAttribute('aria-label', muted ? 'Bật tiếng' : 'Tắt tiếng');
+      b.setAttribute('aria-pressed', String(!muted));
+      appEl.querySelectorAll('.reel video').forEach((v) => { v.muted = muted; });
+    });
+
+    appEl.querySelectorAll('[data-reel-toggle]').forEach((stage) => stage.addEventListener('click', () => {
+      const video = stage.querySelector('video');
+      if (!video) return;
+      if (video.paused) {
+        video.play().catch(() => {});
+        stage.classList.remove('is-paused');
+      } else {
+        video.pause();
+        stage.classList.add('is-paused');
+      }
+    }));
+
+    appEl.querySelectorAll('[data-reel-share]').forEach((btn) => btn.addEventListener('click', () => {
+      const url = `${location.origin}/share?id=${encodeURIComponent(btn.dataset.reelShare)}`;
+      copyText(url, 'Đã sao chép link chia sẻ video!');
+    }));
+
+    appEl.querySelectorAll('[data-reel-zalo]').forEach((a) => a.addEventListener('click', () => {
+      const row = list.find((x) => x.id === a.dataset.reelZalo);
+      if (!row) return;
+      S.trackContactClick?.(row.id, 'zalo');
+      copyText(buildInquiryMessage(row), `Đã sao chép mã tin gửi ${c.contact_name || 'Ms Phượng'}!`);
+    }));
+
+    const slides = [...appEl.querySelectorAll('.reel')];
+    if ('IntersectionObserver' in window) {
+      observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          const slide = entry.target;
+          const video = slide.querySelector('video');
+          const iframe = slide.querySelector('iframe[data-src]');
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            if (video) {
+              video.muted = muted;
+              video.play().catch(() => {});
+              slide.querySelector('.reel-stage')?.classList.remove('is-paused');
+            } else if (iframe && !iframe.src) {
+              iframe.src = iframe.dataset.src;
+            }
+          } else {
+            if (video) {
+              try { video.pause(); } catch {}
+            } else if (iframe && iframe.src) {
+              iframe.removeAttribute('src');
+            }
+          }
+        });
+      }, { root: document.getElementById('reel-track'), threshold: [0.25, 0.6, 0.9] });
+      slides.forEach((s) => observer.observe(s));
+    } else if (slides[0]) {
+      const v = slides[0].querySelector('video');
+      if (v) { v.muted = muted; v.play().catch(() => {}); }
+    }
+  }
+
+  return { render, unmount };
+};

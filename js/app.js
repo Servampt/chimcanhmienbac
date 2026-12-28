@@ -36,7 +36,8 @@
   // Lightbox / gallery state
   let lbImages = [];
   let lbIndex = 0;
-  let lbTouchX = 0;
+  let zoom = 1, panX = 0, panY = 0, drag, lastTap;
+  const zoomLabel = document.getElementById('lb-reset');
 
   function esc(str) {
     return String(str ?? '')
@@ -112,6 +113,8 @@
 
   function updateLightboxView() {
     if (!lbImages.length) return;
+    drag = lastTap = null;
+    setZoom(1);
     lightboxImg.src = lbImages[lbIndex];
     const ctr = document.getElementById('lb-counter');
     if (ctr) ctr.textContent = `${lbIndex + 1} / ${lbImages.length}`;
@@ -122,7 +125,7 @@
     if (next) next.style.display = showNav ? 'grid' : 'none';
   }
   function openLightbox(imagesOrSrc, startIdx = 0) {
-    lbImages = Array.isArray(imagesOrSrc) ? imagesOrSrc.filter(Boolean) : [imagesOrSrc].filter(Boolean);
+    lbImages = [].concat(imagesOrSrc).map(window.CCMBUtil.image).filter(Boolean);
     if (!lbImages.length) return;
     lbIndex = Math.max(0, Math.min(startIdx, lbImages.length - 1));
     updateLightboxView();
@@ -136,6 +139,7 @@
     updateLightboxView();
   }
   function closeLightbox() {
+    if (lightboxBackdrop.contains(document.activeElement)) document.activeElement.blur();
     lightboxBackdrop.setAttribute('aria-hidden','true');
     lightboxBackdrop.classList.remove('open');
     syncOverlayLock();
@@ -146,17 +150,55 @@
   document.getElementById('lb-close')?.addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
   document.getElementById('lb-prev')?.addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(-1); });
   document.getElementById('lb-next')?.addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(1); });
-  lightboxBackdrop.addEventListener('touchstart', (e) => { lbTouchX = e.touches[0]?.clientX || 0; }, { passive: true });
-  lightboxBackdrop.addEventListener('touchend', (e) => {
-    const dx = (e.changedTouches[0]?.clientX || 0) - lbTouchX;
-    if (Math.abs(dx) > 45) stepLightbox(dx < 0 ? 1 : -1);
-  }, { passive: true });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !e.isComposing) { closeModal(); closeLightbox(); }
-    if (lightboxBackdrop.classList.contains('open')) {
-      if (e.key === 'ArrowLeft') stepLightbox(-1);
-      if (e.key === 'ArrowRight') stepLightbox(1);
+  function setZoom(next, x = panX, y = panY) {
+    zoom = Math.min(2.5, Math.max(1, next));
+    const clamp = (value, size) => {
+      const limit = size * (zoom - 1) / 2;
+      return Math.min(limit, Math.max(-limit, value));
+    };
+    panX = clamp(x, lightboxImg.offsetWidth);
+    panY = clamp(y, lightboxImg.offsetHeight);
+    lightboxImg.style.transform = `translate3d(${panX}px,${panY}px,0) scale(${zoom})`;
+    lightboxImg.style.cursor = zoom > 1 ? 'grab' : 'zoom-in';
+    zoomLabel.textContent = zoom + '×';
+  }
+  const zoomIn = () => setZoom(zoom + .5);
+  const zoomOut = () => setZoom(zoom - .5);
+  document.getElementById('lb-plus').onclick = zoomIn;
+  document.getElementById('lb-minus').onclick = zoomOut;
+  zoomLabel.onclick = () => setZoom(1);
+  lightboxImg.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    lightboxImg.setPointerCapture(e.pointerId);
+    drag = { id:e.pointerId, x:e.clientX, y:e.clientY, left:panX, top:panY };
+  };
+  lightboxImg.onpointermove = e => {
+    if (drag?.id !== e.pointerId || zoom === 1) return;
+    setZoom(zoom, drag.left + e.clientX - drag.x, drag.top + e.clientY - drag.y);
+  };
+  lightboxImg.onpointercancel = () => { drag = lastTap = null; };
+  lightboxImg.onpointerup = e => {
+    if (drag?.id !== e.pointerId) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag = null;
+    if (Math.hypot(dx,dy) > 10) {
+      lastTap = null;
+      if (zoom === 1 && Math.abs(dx) > Math.max(45, Math.abs(dy))) stepLightbox(dx < 0 ? 1 : -1);
+      return;
     }
+    if (lastTap && e.timeStamp - lastTap.time < 330 && Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y) < 32) {
+      const rect = lightboxImg.getBoundingClientRect();
+      setZoom(zoom > 1 ? 1 : 2.5, 1.5*(rect.left + rect.width/2 - e.clientX), 1.5*(rect.top + rect.height/2 - e.clientY));
+      lastTap = null;
+    } else lastTap = { x:e.clientX, y:e.clientY, time:e.timeStamp };
+  };
+  document.addEventListener('keydown', e => {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') return lightboxBackdrop.classList.contains('open') ? closeLightbox() : closeModal();
+    if (!lightboxBackdrop.classList.contains('open')) return;
+    const keys = new Map([['ArrowLeft', () => stepLightbox(-1)], ['ArrowRight', () => stepLightbox(1)],
+      ['+', zoomIn], ['=', zoomIn], ['-', zoomOut], ['0', () => setZoom(1)]]);
+    if (keys.has(e.key)) { e.preventDefault(); keys.get(e.key)(); }
   });
 
   async function copyText(text, label = 'Đã sao chép') {
@@ -254,13 +296,14 @@
     ].join('');
 
     const curPath = getRoute().path;
+    document.body.classList.toggle('is-reels', curPath === '/clip');
     document.body.classList.toggle('is-authoring', curPath === '/dang-tin' || curPath.startsWith('/sua-tin/') || curPath === '/admin');
     window.CCMB_Compare.refresh();
     const c = st.settings.contact;
     const call = document.getElementById('nav-call');
     call.href = 'tel:' + c.hotline;
     call.innerHTML = ic('phone',15) + esc(c.contact_name + ' · ' + c.hotline);
-    document.querySelectorAll('[data-nav]').forEach(link => link.classList.toggle('active', curPath === link.dataset.nav));
+    document.querySelectorAll('[data-nav]').forEach(link => link.classList.toggle('active', curPath === link.dataset.nav || (link.dataset.nav === '/cam-nang' && curPath.startsWith('/cam-nang/'))));
     document.body.classList.toggle('is-detail-page', curPath.startsWith('/tin/'));
     if (!curPath.startsWith('/tin/') && mobileBuyBar) mobileBuyBar.innerHTML = '';
 
@@ -394,9 +437,11 @@
     openAuthModal, copyText, renderSetupNotice, openLocationPicker, openLightbox, render, normalize, matches };
   Object.assign(ui, window.CCMB_Cards(ui));
   window.CCMB_Compare.init(ui);
-  const { renderHome, updateFeedListOnly, unmount: unmountHome } = window.CCMB_Home(ui);
+  ui.openMatcher = window.CCMB_Matcher(ui);
+  const { renderHome, updateFeedListOnly, unmount: unmountHome, renderFeedback, bindFeedback } = window.CCMB_Home(ui);
+  Object.assign(ui, { renderFeedback, bindFeedback });
   const renderDetail = window.CCMB_Detail(ui);
-  const { renderAccessories, renderProfile, renderCareGuides, renderContactPage, renderNotificationsView, renderFavoritesView } = window.CCMB_Pages(ui);
+  const { renderAccessories, renderProfile, renderAbout, renderCareGuides, renderContactPage, renderNotificationsView, renderFavoritesView } = window.CCMB_Pages(ui);
 
   document.addEventListener('error', (event) => {
     const img = event.target;
@@ -472,7 +517,7 @@
     options = categories.filter(({ row }) => row.is_active !== false && normalize(row.name).includes(key)).slice(0,5);
     options.push(...st.listings.filter(l => matches(l,key)).slice(0,5).map(row => ({ row, type: 'listing' })), { type: 'all' });
     palette.innerHTML = options.map(({ row, type }, i) => {
-      const photo = row?.images?.[0] || row?.image_url;
+      const photo = window.CCMBUtil.image(row?.images?.[0] || row?.image_url);
       return `<div id="suggest-${i}" role="option" aria-selected="false" data-option="${i}">
         ${photo ? `<img decoding="async" src="${esc(photo)}" alt="">` : ic(type === 'category' ? 'cage' : type === 'all' ? 'search' : 'bird', 19)}
         <span>${esc(row?.title || row?.name || 'Xem tất cả kết quả')}</span>
@@ -525,13 +570,57 @@
     searchInput.select();
   });
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
+  // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
+  const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261228-ccmb18';
+  const prefetched = new Set();
+  function hint(event) {
+    if (navigator.connection?.saveData) return;
+    const href = event.target.closest?.('a[href]')?.getAttribute('href');
+    const name = href?.startsWith('#/') && chunks.get('/' + href.split('/')[1]);
+    if (!name || prefetched.has(name)) return;
+    prefetched.add(name);
+    const link = document.createElement('link');
+    link.rel = 'prefetch'; link.as = 'script'; link.href = chunkUrl(name);
+    document.head.append(link);
+  }
+  document.addEventListener('pointerover', hint, { passive: true });
+  document.addEventListener('touchstart', hint, { passive: true });
+  const loading = new Map();
+  let reels, guides, revision = 0;
+  function showPublicView(name, path) {
+    const ticket = revision;
+    function mount() {
+      if (ticket !== revision || getRoute().path !== path) return;
+      if (name === 'reels') {
+        reels ??= window.CCMB_Reels(ui);
+        return reels.render();
+      }
+      guides ??= window.CCMB_Guides(ui);
+      return guides(path.slice('/cam-nang/'.length));
+    }
+    if (name === 'reels' ? window.CCMB_Reels : window.CCMB_Guides) return mount();
+    appEl.innerHTML = '<div class="route-loading" role="status">Đang tải…</div>';
+    if (!loading.has(name)) loading.set(name, new Promise((resolve,reject) => {
+      const script = document.createElement('script');
+      script.src = chunkUrl(name);
+      script.onload = resolve;
+      script.onerror = () => { loading.delete(name); script.remove(); reject(); };
+      document.head.append(script);
+    }));
+    return loading.get(name).then(mount, () => {
+      if (ticket !== revision) return;
+      appEl.innerHTML = '<div class="route-loading"><a href="#/">Về chợ chim</a><button class="btn btn-primary">Thử tải lại</button></div>';
+      appEl.querySelector('button').onclick = render;
+    });
+  }
   let adminLoadPromise = null;
   function loadAdminPanel() {
     if (window.CCMBAdmin) return Promise.resolve(window.CCMBAdmin);
     if (adminLoadPromise) return adminLoadPromise;
     adminLoadPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'js/features/admin-panel.js?v=20261228-ccmb17';
+      s.src = 'js/features/admin-panel.js?v=20261228-ccmb18';
       s.onload = () => resolve(window.CCMBAdmin);
       s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
       document.head.appendChild(s);
@@ -557,6 +646,8 @@
 
   function render() {
     const { path, params } = getRoute();
+    revision++;
+    reels?.unmount();
     window.CCMBListing.dispose?.();
     if (path !== '/') unmountHome();
     if (!pendingAnchor && path === '/' && params.get('species')) {
@@ -577,6 +668,9 @@
       if (path === '/admin' && user.role !== 'ADMIN') return renderGate('Chỉ quản trị viên được vào trang này.');
     }
     if (path === '/' || path === '') return renderHome();
+    if (path === '/clip') return showPublicView('reels', path);
+    if (path === '/cam-nang' || path.startsWith('/cam-nang/')) return showPublicView('guides', path);
+    if (path === '/gioi-thieu') return renderAbout();
     if (path === '/phu-kien') return renderAccessories();
     if (path === '/kinh-nghiem') return renderCareGuides();
     if (path.startsWith('/tin/')) return renderDetail(path.replace('/tin/', ''));
@@ -639,7 +733,7 @@
     const changed = identity !== next;
     identity = next;
     if (!initialized) return updateChrome();
-    if (changed && !st.user) {
+    if (changed) {
       closeModal();
       closeLightbox();
       modalBox.replaceChildren();
@@ -649,14 +743,28 @@
     if (changed || (needsAccount(getRoute().path) && !st.user)) render();
     else updateChrome();
   });
+  let previousPath = getRoute().path;
+  const primary = path => /^\/(?:$|tin\/|clip$|cam-nang(?:\/|$)|gioi-thieu$)/.test(path);
   window.addEventListener('hashchange', () => {
     closePalette();
     closeModal();
     closeLightbox();
-    render();
-    if (pendingAnchor && getRoute().path === '/') document.getElementById(pendingAnchor)?.scrollIntoView();
-    else window.scrollTo({ top: 0, behavior: 'instant' });
-    pendingAnchor = '';
+    const path = getRoute().path;
+    const animate = path !== previousPath && primary(previousPath) && primary(path) &&
+      document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    previousPath = path;
+    const navigate = () => {
+      if (getRoute().path !== path) return;
+      render();
+      if (pendingAnchor && path === '/') document.getElementById(pendingAnchor)?.scrollIntoView();
+      else window.scrollTo({ top: 0, behavior: 'instant' });
+      pendingAnchor = '';
+    };
+    if (animate) {
+      const vt = document.startViewTransition(navigate);
+      vt.ready?.catch(() => {});
+      vt.finished?.catch(() => {});
+    } else navigate();
   });
 
   render();

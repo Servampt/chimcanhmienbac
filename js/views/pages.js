@@ -1,12 +1,13 @@
 // Secondary routes share the shell, not its global state.
-window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice, renderCard, bindCardActions, openConfirmModal, openAuthModal, showToast, render }) {
+window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFeedback, esc, ic, renderSetupNotice, renderCard, bindCardActions, openConfirmModal, openAuthModal, showToast, render }) {
   const { getContactLinks } = window.CCMBSocial;
+  let accessoryId = '';
   let profileTab = 'my_listings';
   // ---------- View 2: Accessories Page ----------
   function renderAccessories() {
     const st = S.getState();
     const cats = st.accessoryCategories.filter((c) => c.is_active !== false);
-    const items = st.listings.filter((l) => l.item_type === 'ACCESSORY' && (!feed.accessory_category_id || l.accessory_category_id === feed.accessory_category_id));
+    const items = st.listings.filter((l) => l.item_type === 'ACCESSORY' && (!accessoryId || l.accessory_category_id === accessoryId));
     appEl.innerHTML = `
       <section class="section fade-in">
         <div class="container">
@@ -19,8 +20,8 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
             <a href="#/dang-tin" class="btn btn-accent btn-sm">${ic('plus', 15)} Đăng bán phụ kiện</a>
           </div>
           <div class="tabs">
-            <button class="tab-btn ${!feed.accessory_category_id ? 'active' : ''}" data-acat="">Tất cả (${st.listings.filter((l) => l.item_type === 'ACCESSORY').length})</button>
-            ${cats.map((c) => `<button class="tab-btn ${feed.accessory_category_id === c.id ? 'active' : ''}" data-acat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
+            <button class="tab-btn ${!accessoryId ? 'active' : ''}" data-acat="">Tất cả (${st.listings.filter((l) => l.item_type === 'ACCESSORY').length})</button>
+            ${cats.map((c) => `<button class="tab-btn ${accessoryId === c.id ? 'active' : ''}" data-acat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
           </div>
           ${items.length
             ? `<div class="listing-grid">${items.map((l) => renderCard(l, 'grid')).join('')}</div>`
@@ -29,7 +30,7 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
       </section>
     `;
     appEl.querySelectorAll('[data-acat]').forEach((b) => b.addEventListener('click', () => {
-      feed.accessory_category_id = b.getAttribute('data-acat');
+      accessoryId = b.getAttribute('data-acat');
       renderAccessories();
     }));
     bindCardActions(appEl);
@@ -140,6 +141,7 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
   }
 
   function renderCareGuides() {
+    const { contact } = S.getState().settings;
     const guides = [
       {
         tag: 'Chăm sóc & Vào lửa',
@@ -192,16 +194,44 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
           </div>
           <div class="card-panel mt-3" style="text-align:center;">
             <p class="text-muted" style="margin:0 0 10px;">Cần tư vấn cám, lồng hoặc cách chăm riêng cho chú chim bạn đang nuôi?</p>
-            <a href="https://zalo.me/0985290542" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn Zalo Ms Phượng: 0985290542</a>
+            <a href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn Zalo ${esc(contact.contact_name)}: ${esc(contact.hotline)}</a>
           </div>
         </div>
       </section>
     `;
   }
 
+  function renderAbout() {
+    const { contact } = S.getState().settings;
+    const steps = [
+      ['Xem clip', 'Nhắn mã tin để xin clip mới và hỏi kỹ về giọng, lông, cám đang ăn.'],
+      ['Đặt cọc', 'Xác nhận đúng cá thể, giá bán, điểm nhận và điều kiện đặt cọc qua Zalo.'],
+      ['Đóng lồng', 'Chuẩn bị lồng thoáng, nước và thức ăn phù hợp trước khi bàn giao cho nhà xe.'],
+      ['Nhận chim', 'Kiểm tra ngay khi nhận. Quay clip và liên hệ shop nếu cần hỗ trợ.']
+    ];
+    const stops = ['Hải Phòng', 'Quảng Ninh', 'Bắc Ninh', 'Bắc Giang', 'Hải Dương', 'Hưng Yên',
+      'Nam Định', 'Ninh Bình', 'Thanh Hóa', 'Thái Nguyên', 'Vĩnh Phúc', 'Phú Thọ'];
+    appEl.innerHTML = `<div class="container about-page">
+      <section class="about-lead"><span class="eyebrow">${ic('leaf',16)} chimcanhmienbac</span>
+        <h1>Chọn chim tại Hà Nội,<br>nhận gần nhà bạn.</h1>
+        <p>Chúng tôi chỉ giao lưu chim cảnh nuôi sinh sản có nguồn gốc hợp pháp. Hãy xem hình ảnh và clip của đúng cá thể, đối chiếu thông tin chăm sóc và thống nhất giá trước khi đặt cọc.</p>
+        <div class="flex-gap"><a class="btn btn-primary" href="#/clip">${ic('play',16)} Xem clip hót</a><a class="btn btn-outline" href="#/">Xem tin đang bán</a></div>
+      </section>
+      <h2>Từ lúc chọn đến khi nhận chim</h2>
+      <ol class="about-steps">${steps.map(([title, text], i) => `<li><small>0${i+1}</small><h3>${title}</h3>${text}</li>`).join('')}</ol>
+      <section class="about-routes"><div><span class="eyebrow">${ic('truck',18)} Gửi xe khách</span>
+        <h2>Tuyến đi từ Hà Nội</h2><p>Thời gian &amp; cước xe xác nhận theo chuyến thực tế qua Zalo ${esc(contact.contact_name)}.</p>
+        <a class="btn btn-zalo" href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo',17)} ${esc(contact.contact_name)} · ${esc(contact.hotline)}</a></div>
+        <table aria-label="Tuyến xe khách tham khảo từ Hà Nội"><tbody>${Array.from({ length:6 }, (_, i) => `<tr>${[stops[i],stops[i+6]].map(stop => `<td>${ic('arrowRight',14)} ${stop}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      </section>${renderFeedback()}</div>`;
+    bindFeedback();
+  }
+
   function renderFavoritesView() {
     const st = S.getState();
-    const favList = st.listings.filter((l) => st.favorites.has(l.id));
+    const favList = st.listings.filter(l => st.favorites.has(l.id));
+    const available = favList.filter(l => l.status === 'APPROVED' && l.stock_qty !== 0);
+    const contact = st.settings.contact;
     appEl.innerHTML = `
       <section class="section fade-in">
         <div class="container">
@@ -212,6 +242,8 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
             </div>
             <a href="#/" class="btn btn-outline btn-sm">Khám phá thêm</a>
           </div>
+          ${available.length ? `<div class="fav-send"><a id="favorites-zalo" class="btn btn-zalo" href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Gửi danh sách quan tâm qua Zalo</a>
+            <small>Sao chép ${available.length} tin còn hàng. Dán vào Zalo để gửi cho ${esc(contact.contact_name)}.</small></div>` : ''}
           ${favList.length
             ? `<div class="listing-grid">${favList.map((l) => renderCard(l, 'grid')).join('')}</div>`
             : `<div class="empty-state"><div class="emoji">${ic('heart', 28)}</div><h3>Chưa có tin yêu thích</h3><p>Hãy bấm biểu tượng trái tim trên tin chim bạn ưng ý để lưu lại xem sau.</p><a href="#/" class="btn btn-primary mt-2">Về chợ chim</a></div>`}
@@ -219,6 +251,11 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
       </section>
     `;
     bindCardActions(appEl);
+    document.getElementById('favorites-zalo')?.addEventListener('click', () => {
+      const lines = available.map(l => `[${l.code || l.id}] ${l.title} — ${S.formatVND(l.price, l.price_negotiable)}\n${location.origin}/share?id=${encodeURIComponent(l.id)}`);
+      copyText([`Chào ${contact.contact_name}, cho mình hỏi các tin sau còn hàng không?`, ...lines].join('\n\n'), 'Đã sao chép danh sách. Dán vào Zalo để gửi.');
+      available.forEach(l => S.trackContactClick(l.id, 'zalo'));
+    });
   }
 
   function renderNotificationsView() {
@@ -268,7 +305,7 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
       el.addEventListener('click', async () => {
         await S.markNotificationRead(el.getAttribute('data-noti-id'));
         const lnk = el.getAttribute('data-noti-link');
-        if (lnk) location.hash = lnk;
+        if (/^#?\/[a-z0-9-]/i.test(lnk) || lnk === '#/') location.hash = lnk;
       });
     });
   }
@@ -356,5 +393,5 @@ window.CCMB_Pages = function ({ S, LBL, appEl, feed, esc, ic, renderSetupNotice,
     });
   }
 
-  return { renderAccessories, renderProfile, renderCareGuides, renderFavoritesView, renderNotificationsView, renderContactPage };
+  return { renderAccessories, renderAbout, renderProfile, renderCareGuides, renderFavoritesView, renderNotificationsView, renderContactPage };
 };

@@ -81,13 +81,15 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
     const imgs = Array.isArray(l.images) ? l.images : [];
     const shop = l.seller_type === 'SHOP';
     const id = esc(l.id);
+    const coverSrc = window.CCMBUtil?.image(imgs[0]) || '';
+    const extraPrice = window.CCMBUtil?.priceExtra(l) || '';
     const traits = extractTraitChips(l);
     const tag = l.status === 'RESERVED' ? 'Đã cọc' : l.status === 'SOLD' ? 'Đã bán' : '';
     const area = [l.district, l.province].filter(Boolean).join(', ');
     return `<article class="lcard ${mode === 'list' ? 'list' : 'grid'}">
       <div class="lcard-media">
         <a href="#/tin/${id}" aria-label="${esc(l.title)}">
-          ${imgs[0] ? `<img class="img-fade" alt="${esc(l.title)}" src="${esc(imgs[0])}" decoding="async" ${priority ? 'fetchpriority="high"' : 'loading="lazy"'}/>` : `<div class="media-placeholder">${ic(l.item_type === 'ACCESSORY' ? 'cage' : 'bird',40)}</div>`}
+          ${coverSrc ? `<img class="img-fade" alt="${esc(l.title)}" src="${esc(coverSrc)}" decoding="async" ${priority ? 'fetchpriority="high"' : 'loading="lazy"'}/>` : `<div class="media-placeholder">${ic(l.item_type === 'ACCESSORY' ? 'cage' : 'bird',40)}</div>`}
         </a>
         ${tag ? `<span class="stock-flag ${l.status === 'SOLD' ? 'sold' : ''}">${tag}</span>` : l.is_pinned ? `<span class="stock-flag featured">${ic('star',12)} Nổi bật</span>` : ''}
         <button type="button" class="fav-btn ${isFav ? 'active' : ''}" data-fav-id="${id}" aria-label="Lưu yêu thích" aria-pressed="${isFav}">${ic(isFav ? 'heartFilled' : 'heart',18)}</button>
@@ -97,7 +99,7 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
       <div class="lcard-body">
         <div class="card-origin">${shop ? ic('shieldCheck',15)+' Shop chính chủ' : esc(l.profiles?.full_name || 'Thành viên')}<time>${esc(S.timeAgo(l.created_at))}</time></div>
         <a class="lcard-title" href="#/tin/${id}">${esc(l.title)}</a>
-        <div class="card-cost"><strong class="lcard-price tabular">${esc(S.formatVND(l.price, l.price_negotiable))}</strong>${window.CCMB_Compare.button(l)}</div>
+        <div class="card-cost"><div class="price-stack"><strong class="lcard-price tabular">${esc(S.formatVND(l.price, l.price_negotiable))}</strong>${extraPrice}</div>${window.CCMB_Compare.button(l)}</div>
         ${traits.length ? `<div class="trait-chips">${traits.map(t=>`<span>${esc(t)}</span>`).join('')}</div>` : ''}
         <div class="lcard-loc">${ic('mapPin',14)} <span>${esc(area || 'Miền Bắc')}</span></div>
             ${isAdminEdit ? `

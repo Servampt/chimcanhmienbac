@@ -93,6 +93,22 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
       <p class="dt-description">${esc(l.description || 'Người đăng chưa thêm mô tả chi tiết.')}</p>
       <h2>Thông số</h2>
       <dl class="dt-specs">${rows.map(([label, value]) => `<div><dt>${label}</dt><dd class="tabular">${esc(value)}</dd></div>`).join('')}</dl>
+      ${(() => {
+        const bp = l.bird_profile && typeof l.bird_profile === 'object' ? l.bird_profile : {};
+        const fields = [
+          ['Mức độ thuần', bp.tameness],
+          ['Vùng miền / Nguồn gốc', bp.origin],
+          ['Tình trạng lông', bp.plumage],
+          ['Chế độ cám đang ăn', bp.diet],
+          ['Phong cách / Độ căng', bp.style],
+          ['Ghi chú đi giàn / bảo hành', bp.notes]
+        ].filter(([, v]) => String(v || '').trim());
+        if (!fields.length) return '';
+        return `<section class="dt-dossier" aria-label="Hồ sơ cá thể">
+          <h3>${ic('shieldCheck', 17)} Hồ sơ cá thể</h3>
+          <dl>${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+        </section>`;
+      })()}
       ${items.length ? `<details class="dt-policy">
         <summary>${ic('truck', 21)}<span>${esc(policy.title || 'Chính sách giao dịch & gửi xe Miền Bắc')}</span>${ic('chevronDown', 18)}</summary>
         <ul>${items.map(item => `<li>${esc(item)}</li>`).join('')}</ul>
@@ -120,7 +136,10 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         </div>
       </div>
       <h1 id="dt-title">${esc(l.title)}</h1>
-      <div class="dt-price tabular">${esc(S.formatVND(l.price, l.price_negotiable))}</div>
+      <div class="dt-price-row">
+        <div class="dt-price tabular">${esc(S.formatVND(l.price, l.price_negotiable))}</div>
+        ${window.CCMBUtil?.priceExtra(l) || ''}
+      </div>
       <div class="dt-meta tabular">
         ${area ? `<span>${ic('mapPin', 15)} ${esc(area)}</span>` : ''}
         <span>${ic('clock', 14)} ${esc(S.timeAgo(l.created_at))}</span>

@@ -5,6 +5,8 @@
 // đổi quyền USER/ADMIN và gửi thông báo riêng hoặc toàn web.
 // =========================================================
 
+import shared from './_public.js';
+
 function safeJsonParse(raw) {
   try {
     return raw ? JSON.parse(raw) : null;
@@ -105,7 +107,10 @@ export default async function handler(req, res) {
       if (action === 'SEND_NOTIFICATION') {
         const title = String(body.title || '').trim().slice(0, 120);
         const msgBody = String(body.body || '').trim().slice(0, 500);
-        const link = String(body.link || '').trim().slice(0, 200);
+        const link = typeof body.link === 'string' ? body.link.trim() : '';
+        if ((body.link != null && typeof body.link !== 'string') || link.length > 200 || (link && !shared.publicUrl(link))) {
+          return res.status(400).json({ error: 'Liên kết không hợp lệ. Hãy dùng đường dẫn nội bộ hoặc địa chỉ HTTP(S) tối đa 200 ký tự.' });
+        }
         if (!title) return res.status(400).json({ error: 'Vui lòng nhập tiêu đề thông báo.' });
 
         let targetIds = [];

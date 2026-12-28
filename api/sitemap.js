@@ -2,8 +2,10 @@
 // chimcanhmienbac — Dynamic Sitemap for Google Search
 // Endpoint: GET /sitemap.xml (rewritten via vercel.json)
 // Trả XML gồm trang chủ, chuyên mục sạch và tối đa 500 tin
-// đang APPROVED / RESERVED dạng /share?id=<id>.
+// đang APPROVED / RESERVED và các bài cẩm nang đã xuất bản.
 // =========================================================
+
+const { origin, validGuideSlug, isUuid, readPublic, publicSettings } = require('./_public.js');
 
 function escXml(str) {
   return String(str ?? '')
@@ -12,12 +14,6 @@ function escXml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-}
-
-function getOrigin(req) {
-  const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'chimcanhmienbac.vercel.app').split(',')[0].trim();
-  return `${proto}://${host}`;
 }
 
 function formatLastmod(iso) {
@@ -39,7 +35,6 @@ function buildXml(urls) {
 }
 
 module.exports = async function handler(req, res) {
-  const origin = getOrigin(req);
   const today = new Date().toISOString().slice(0, 10);
 
   const staticUrls = [
@@ -48,39 +43,40 @@ module.exports = async function handler(req, res) {
     { loc: `${origin}/#/lien-he`, lastmod: today, changefreq: 'monthly', priority: '0.6' }
   ];
 
-  const supaUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
-  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-
-  let listingUrls = [];
-  if (supaUrl && anonKey) {
-    try {
-      const apiUrl = `${supaUrl}/rest/v1/listings?select=id,updated_at,created_at&status=in.(APPROVED,RESERVED)&order=created_at.desc&limit=500`;
-      const resp = await fetch(apiUrl, {
-        headers: {
-          apikey: anonKey,
-          Authorization: `Bearer ${anonKey}`,
-          Accept: 'application/json'
-        }
-      });
-      if (resp.ok) {
-        const rows = await resp.json();
-        if (Array.isArray(rows)) {
-          listingUrls = rows
-            .filter((r) => r && /^[0-9a-f-]{36}$/i.test(String(r.id)))
-            .map((r) => ({
-              loc: `${origin}/share?id=${encodeURIComponent(String(r.id))}`,
-              lastmod: formatLastmod(r.updated_at || r.created_at) || today,
-              changefreq: 'weekly',
-              priority: '0.7'
-            }));
-        }
-      }
-    } catch (_) {
-      // Fallback im lặng về XML tĩnh cơ bản
-    }
-  }
+  const [listings, guides] = await Promise.all([
+    readPublic('listings?select=id,status,updated_at,created_at&status=in.(APPROVED,RESERVED)&order=created_at.desc&limit=500'),
+    guideUrls()
+  ]);
+  const listingUrls = listings.rows
+    .filter(row => isUuid(row?.id) && ['APPROVED', 'RESERVED'].includes(row.status))
+    .map(row => ({
+      loc: `${origin}/share?id=${row.id}`,
+      lastmod: formatLastmod(row.updated_at || row.created_at) || today,
+      changefreq: 'weekly', priority: '0.7'
+    }));
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-  res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
-  return res.status(200).send(buildXml([...staticUrls, ...listingUrls]));
+  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=60');
+  return res.status(200).send(buildXml([...staticUrls, ...listingUrls, ...guides]));
 };
+
+async function guideUrls() {
+  if (!(await publicSettings()).ready) return [];
+  const urls = [];
+  // Respect the 50,000-URL sitemap limit and Supabase's server-side page cap.
+  let offset = 0;
+  while (offset < 49497) {
+    const { rows, count } = await readPublic(`care_guides?select=slug,is_published,updated_at,created_at&is_published=eq.true&order=slug.asc&limit=1000&offset=${offset}`, true);
+    for (const row of rows) {
+      if (row?.is_published !== true || !validGuideSlug(row.slug)) continue;
+      urls.push({
+        loc: `${origin}/share?guide=${row.slug}`,
+        lastmod: formatLastmod(row.updated_at || row.created_at),
+        changefreq: 'monthly', priority: '0.8'
+      });
+    }
+    offset += rows.length;
+    if (!rows.length || offset >= count) break;
+  }
+  return urls.slice(0, 49497);
+}

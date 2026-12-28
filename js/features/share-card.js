@@ -114,6 +114,10 @@
       label([data.code, data.status, info].filter(Boolean).join('  ·  '), 540, 652, 26, '#764c08', 924, 'center');
       title(741, 38, green);
       label(data.price, 540, 850, 54, '#b92028', 920, 'center', 800);
+      if (data.discount > 0 && data.originalPrice) {
+        const sub = `Giá gốc ${data.originalPrice}  •  Giảm -${data.discount}%`;
+        label(sub, 540, 876, 20, '#764c08', 900, 'center', 600);
+      }
       ctx.fillStyle = bronze;
       ctx.fillRect(460, 884, 160, 2);
       label(data.contact, 540, 946, 35, green, 922, 'center', 800);
@@ -141,6 +145,9 @@
       label(info, 286, row, story ? 32 : 27, story ? '#fff' : green, 734);
       title(story ? 1281 : 805, story ? 57 : 40, story ? '#fff' : '#182c22');
       label(data.price, 60, story ? 1452 : 909, story ? 80 : 56, story ? gold : '#b92028', 960, 'left', 800);
+      if (data.discount > 0 && data.originalPrice) {
+        label(`Giá gốc ${data.originalPrice}  •  -${data.discount}%`, 60, story ? 1510 : 932, story ? 30 : 21, story ? '#e5f0ea' : '#764c08', 900, 'left', 600);
+      }
       label(data.contact, 60, story ? 1597 : 1003, story ? 48 : 38, story ? '#fff' : gold, 960, 'left', 800);
       label(data.link, 60, story ? 1663 : 1052, story ? 25 : 23, '#fff', 960, 'left', 500);
     }
@@ -158,6 +165,8 @@
       title: listing.title || 'Chim cảnh Miền Bắc',
       status: listing.status === 'RESERVED' ? 'Đã cọc' : window.CCMB_LABELS.status[listing.status] || '',
       price: S.formatVND(listing.price, listing.price_negotiable),
+      originalPrice: window.CCMBUtil?.discount(listing) > 0 ? S.formatVND(listing.original_price) : '',
+      discount: window.CCMBUtil?.discount(listing) || 0,
       code: listing.code || '',
       species: listing.species?.name || listing.accessory_categories?.name || '',
       location: [listing.district, listing.province].filter(Boolean).join(', '),
@@ -242,5 +251,158 @@
     await render();
   }
 
-  window.CCMBShareCard = { openShareCardModal };
+  function drawBatch(items, imgs, contact) {
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = 1080, h = canvas.height = 1350;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = ivory;
+    ctx.fillRect(0, 0, w, h);
+
+    // Header
+    ctx.fillStyle = green;
+    ctx.fillRect(0, 0, w, 168);
+    emblem(ctx, 88, 84, 72, gold);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 44px ${font}`;
+    ctx.fillText('LÔ CHIM MỚI VỀ', 146, 80, 700);
+    ctx.fillStyle = gold;
+    ctx.font = `600 24px ${font}`;
+    ctx.fillText('chimcanhmienbac  •  Tuyển chọn tại Hà Nội & Miền Bắc', 146, 118, 760);
+
+    // Grid of 2–4 cards
+    const count = Math.min(4, Math.max(2, items.length));
+    const padX = 48, gap = 28, topY = 204, bottomH = 152;
+    const gridH = h - topY - bottomH;
+    const cols = count === 2 ? 1 : 2;
+    const rows = count <= 2 ? 2 : 2;
+    const cardW = (w - padX * 2 - gap * (cols - 1)) / cols;
+    const cardH = (gridH - gap * (rows - 1)) / rows;
+
+    for (let i = 0; i < count; i++) {
+      const it = items[i];
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = padX + col * (cardW + gap);
+      const y = topY + row * (cardH + gap);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#dcd7c7';
+      ctx.lineWidth = 2;
+      ctx.fillRect(x, y, cardW, cardH);
+      ctx.strokeRect(x, y, cardW, cardH);
+
+      const imgH = Math.round(cardH * (count === 2 ? 0.66 : 0.62));
+      imageCover(ctx, imgs[i], x, y, cardW, imgH);
+
+      const disc = window.CCMBUtil?.discount(it) || 0;
+      if (disc > 0) {
+        ctx.fillStyle = '#b92028';
+        ctx.fillRect(x + cardW - 108, y + 14, 94, 38);
+        ctx.fillStyle = '#fff';
+        ctx.font = `800 21px ${font}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`-${disc}%`, x + cardW - 61, y + 40);
+      }
+
+      const bodyY = y + imgH;
+      ctx.textAlign = 'left';
+      const meta = [it.species?.name || it.accessory_categories?.name || '', it.code || ''].filter(Boolean).join(' • ');
+      ctx.fillStyle = '#48594f';
+      ctx.font = `600 ${count === 2 ? 22 : 19}px ${font}`;
+      ctx.fillText(meta || 'Tuyển chọn', x + 20, bodyY + 34, cardW - 40);
+
+      ctx.fillStyle = '#18211c';
+      ctx.font = `800 ${count === 2 ? 32 : 25}px ${font}`;
+      ctx.fillText(String(it.title || '').slice(0, 44), x + 20, bodyY + (count === 2 ? 78 : 70), cardW - 40);
+
+      ctx.fillStyle = '#b92028';
+      ctx.font = `800 ${count === 2 ? 40 : 32}px ${font}`;
+      ctx.fillText(it.priceLabel, x + 20, bodyY + (count === 2 ? 128 : 114), cardW - 40);
+
+      if (disc > 0 && it.origLabel) {
+        ctx.fillStyle = '#6f4906';
+        ctx.font = `600 18px ${font}`;
+        ctx.fillText(`Giá gốc ${it.origLabel}`, x + 20, bodyY + (count === 2 ? 156 : 142), cardW - 40);
+      }
+    }
+
+    // Footer
+    ctx.fillStyle = green;
+    ctx.fillRect(0, h - 118, w, 118);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = gold;
+    ctx.font = `800 38px ${font}`;
+    ctx.fillText(`Zalo ${contact.contact_name || 'Ms Phượng'}: ${contact.hotline || '0985290542'}`, w / 2, h - 62, 980);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `500 22px ${font}`;
+    ctx.fillText('chimcanhmienbac.vercel.app  •  Quay clip thực tế • Gửi xe toàn Miền Bắc', w / 2, h - 26, 980);
+    return canvas;
+  }
+
+  async function openBatch({ listings, S, openModal, showToast }) {
+    const ic = window.CCMB_ICONS.icon;
+    const rows = (Array.isArray(listings) ? listings : []).slice(0, 4);
+    if (rows.length < 2) {
+      return showToast('Chọn từ 2 đến 4 tin để tạo Poster Lô Chim.', 'error');
+    }
+    const contact = S.getState().settings.contact || {};
+    const items = rows.map((l) => ({
+      ...l,
+      priceLabel: S.formatVND(l.price, l.price_negotiable),
+      origLabel: window.CCMBUtil?.discount(l) > 0 ? S.formatVND(l.original_price) : ''
+    }));
+    openModal(`
+      <div class="modal-head"><h3>Poster Lô Chim Mới Về (${items.length} tin)</h3>
+        <button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
+      </div>
+      <div class="sc-layout">
+        <div id="sc-batch-wrap" aria-live="polite"><span class="text-muted">Đang ghép ảnh…</span></div>
+        <div class="sc-controls">
+          <p class="text-muted" style="margin:0;">Tỷ lệ dọc <strong>1080 × 1350</strong> — tối ưu đăng Facebook &amp; Nhật ký Zalo.</p>
+          <p id="sc-batch-warn" role="status" hidden></p>
+          <a id="sc-batch-dl" class="btn btn-primary btn-lg" aria-disabled="true">Đang tạo PNG…</a>
+        </div>
+      </div>`, 'modal-studio');
+
+    const wrap = document.getElementById('sc-batch-wrap');
+    const warnEl = document.getElementById('sc-batch-warn');
+    const dl = document.getElementById('sc-batch-dl');
+    let url;
+    const release = () => { if (url) URL.revokeObjectURL(url); url = null; };
+    const observer = new MutationObserver(() => { if (!wrap.isConnected) { release(); observer.disconnect(); } });
+    observer.observe(wrap.closest('.modal'), { childList: true });
+
+    let imgs = await Promise.all(items.map((it) => loadCover(it.images?.[0])));
+    if (!wrap.isConnected) return;
+    if (imgs.some((im, i) => items[i].images?.[0] && !im)) {
+      warnEl.hidden = false;
+      warnEl.textContent = 'Một số ảnh không tải được (CORS/mạng). Các ô đó dùng nền thương hiệu.';
+    }
+    try {
+      let canvas = drawBatch(items, imgs, contact);
+      wrap.replaceChildren(canvas);
+      const blob = await png(canvas);
+      if (!wrap.isConnected) return;
+      url = URL.createObjectURL(blob);
+      dl.href = url;
+      dl.download = `chimcanhmienbac-poster-lo-${items.length}-tin.png`;
+      dl.removeAttribute('aria-disabled');
+      dl.textContent = 'Tải PNG · 1080 × 1350';
+      dl.addEventListener('click', () => showToast('Đang tải Poster Lô Chim…', 'success'));
+    } catch {
+      imgs = items.map(() => null);
+      const canvas = drawBatch(items, imgs, contact);
+      wrap.replaceChildren(canvas);
+      const blob = await png(canvas);
+      url = URL.createObjectURL(blob);
+      dl.href = url;
+      dl.download = `chimcanhmienbac-poster-lo-${items.length}-tin.png`;
+      dl.removeAttribute('aria-disabled');
+      dl.textContent = 'Tải PNG · 1080 × 1350';
+      warnEl.hidden = false;
+      warnEl.textContent = 'Ảnh gốc bị chặn CORS nên đã xuất Poster nền thương hiệu.';
+    }
+  }
+
+  window.CCMBShareCard = { openShareCardModal, openBatch };
 })();

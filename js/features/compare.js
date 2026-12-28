@@ -66,7 +66,7 @@
     const zalo = contact.zalo_url || 'https://zalo.me/0985290542';
     const birds = listings.every(l => l.item_type === 'BIRD');
     const rows = [
-      ['Giá', l => S.formatVND(l.price, l.price_negotiable), 'cmp-price'],
+      ['Giá', l => `${S.formatVND(l.price, l.price_negotiable)}${window.CCMBUtil?.discount(l) > 0 ? ` (Gốc ${S.formatVND(l.original_price)}, -${window.CCMBUtil.discount(l)}%)` : ''}`, 'cmp-price'],
       ['Trạng thái', l => l.status === 'RESERVED' ? 'Đã cọc' : LBL.status[l.status], 'cmp-status'],
       [birds ? 'Loài' : 'Loài / Loại', l => l.species?.name || l.accessory_categories?.name],
       ['Độ tuổi', l => l.item_type === 'BIRD' && LBL.ageGroup[l.age_group]],

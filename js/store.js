@@ -105,6 +105,7 @@
     listings: [],
     myListings: [],
     v3Ready: false,
+    guides: [],
     feedbacks: [],
     feedbacksReady: false,
     favorites: new Set(),
@@ -118,7 +119,8 @@
     adminContacts: [],
     adminReports: [],
     adminComments: [],
-    adminFeedbacks: []
+    adminFeedbacks: [],
+    adminGuides: []
   };
 
   function emit() {
@@ -189,13 +191,18 @@
       }
       state.v3Ready = v3Enabled;
 
-      const [spRes, acRes, locRes, listRes, fbRes] = await Promise.all([
+      const [spRes, acRes, locRes, listRes, fbRes, guideRes] = await Promise.all([
         sb.from('species').select('id,name,slug,image_url,emoji,group_type,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('accessory_categories').select('id,name,slug,icon,is_active,sort_order').order('sort_order', { ascending: true }),
         sb.from('locations').select('id,province,district,is_featured,sort_order').order('sort_order', { ascending: true }),
         selectListingsWithFallback((cols) => sb.from('listings').select(cols).in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200)),
-        sb.from('customer_feedbacks').select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at').eq('is_visible', true).order('sort_order', { ascending: true }).order('created_at', { ascending: false }).limit(24)
+        sb.from('customer_feedbacks').select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at').eq('is_visible', true).order('sort_order', { ascending: true }).order('created_at', { ascending: false }).limit(24),
+        v3Enabled
+          ? sb.from('care_guides').select('id,slug,title,summary,content,cover_image,category,related_species_id,is_published,created_at,updated_at').eq('is_published', true).order('created_at', { ascending: false }).limit(100)
+          : Promise.resolve({ data: [], error: null })
       ]);
+
+      state.guides = (!guideRes.error && Array.isArray(guideRes.data)) ? guideRes.data : [];
 
       if (!fbRes.error && Array.isArray(fbRes.data)) {
         state.feedbacksReady = true;
@@ -238,7 +245,7 @@
       user: null, session: null, myListings: [], favorites: new Set(), savedSearches: [],
       notifications: [], cloneDraft: null, inlineEdit: false, adminUsersLoaded: false,
       adminListings: [], adminUsers: [], adminContacts: [], adminReports: [],
-      adminComments: [], adminFeedbacks: []
+      adminComments: [], adminFeedbacks: [], adminGuides: []
     });
   }
 
@@ -311,7 +318,21 @@
     if (!allRes.error && Array.isArray(allRes.data)) state.adminListings = allRes.data;
     if (!ctRes.error && Array.isArray(ctRes.data)) state.adminContacts = ctRes.data;
     if (!rpRes.error && Array.isArray(rpRes.data)) state.adminReports = rpRes.data;
-    await Promise.all([fetchAdminComments(), fetchAdminFeedbacks()]);
+    await Promise.all([fetchAdminComments(), fetchAdminFeedbacks(), fetchAdminGuides()]);
+  }
+
+  async function fetchAdminGuides() {
+    const admin = state.user;
+    if (!sb || state.user?.role !== 'ADMIN' || !state.v3Ready) {
+      state.adminGuides = [];
+      return [];
+    }
+    const res = await sb.from('care_guides')
+      .select('id,slug,title,summary,content,cover_image,category,related_species_id,is_published,created_at,updated_at')
+      .order('updated_at', { ascending: false }).limit(200);
+    if (admin !== state.user) return [];
+    state.adminGuides = (!res.error && Array.isArray(res.data)) ? res.data : [];
+    return state.adminGuides;
   }
 
   async function fetchAdminFeedbacks() {
@@ -557,6 +578,24 @@
       video_url: String(payload.video_url || '').trim()
     };
 
+    if (state.v3Ready) {
+      const rawOrig = payload.original_price;
+      const origNum = (rawOrig === '' || rawOrig === null || rawOrig === undefined) ? null : Number(rawOrig);
+      if (row.price_negotiable || !row.price || !Number.isFinite(origNum) || origNum <= row.price) {
+        row.original_price = null;
+      } else {
+        row.original_price = Math.round(origNum);
+      }
+      if (payload.bird_profile && typeof payload.bird_profile === 'object') {
+        const bp = {};
+        for (const k of ['tameness', 'origin', 'plumage', 'diet', 'style', 'notes']) {
+          const v = String(payload.bird_profile[k] || '').trim();
+          if (v) bp[k] = v.slice(0, 600);
+        }
+        row.bird_profile = bp;
+      }
+    }
+
     if (payload.id) {
       const existing = state.adminListings.find((l) => l.id === payload.id)
         || state.myListings.find((l) => l.id === payload.id)
@@ -569,7 +608,7 @@
         if (typeof payload.is_pinned === 'boolean') row.is_pinned = payload.is_pinned;
         if (typeof payload.admin_note === 'string') row.admin_note = payload.admin_note.trim();
       }
-      const { data, error } = await sb.from('listings').update(row).eq('id', payload.id).select(LISTING_SELECT).single();
+      const { data, error } = await sb.from('listings').update(row).eq('id', payload.id).select(listingSelectCols()).single();
       if (error) return { ok: false, message: error.message };
       if (existing) {
         const oldMedia = [...(Array.isArray(existing.images) ? existing.images : []), existing.video_url].filter(Boolean);
@@ -589,7 +628,7 @@
       if (typeof payload.admin_note === 'string') row.admin_note = payload.admin_note.trim();
     }
 
-    const { data, error } = await sb.from('listings').insert(row).select(LISTING_SELECT).single();
+    const { data, error } = await sb.from('listings').insert(row).select(listingSelectCols()).single();
     if (error) return { ok: false, message: error.message };
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true, data };
@@ -650,6 +689,59 @@
     } catch (err) {
       console.warn('Lỗi dọn file Storage:', err);
     }
+  }
+
+  async function bulkPatchListings(ids, patch) {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
+    const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean))];
+    if (!cleanIds.length) return { ok: false, message: 'Chưa chọn tin nào.' };
+    const allowed = {};
+    if (typeof patch?.status === 'string' && VALID_LISTING_STATUSES.has(patch.status)) allowed.status = patch.status;
+    if (typeof patch?.is_pinned === 'boolean') allowed.is_pinned = patch.is_pinned;
+    if (typeof patch?.comments_locked === 'boolean') allowed.comments_locked = patch.comments_locked;
+    if (!Object.keys(allowed).length) return { ok: false, message: 'Không có trường hợp lệ để cập nhật.' };
+    const { error } = await sb.from('listings').update(allowed).in('id', cleanIds);
+    if (error) return { ok: false, message: error.message };
+    await Promise.all([refreshPublicData(), refreshUserData()]);
+    return { ok: true, message: `Đã cập nhật ${cleanIds.length} tin.` };
+  }
+
+  async function saveGuide(item) {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
+    if (!state.v3Ready) return { ok: false, message: 'Cần chạy supabase/migration_v3_flagship.sql trước.' };
+    const title = String(item.title || '').trim();
+    const rawSlug = String(item.slug || title)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 140);
+    if (!title || !rawSlug) return { ok: false, message: 'Vui lòng nhập tiêu đề hợp lệ.' };
+    const row = {
+      slug: rawSlug,
+      title,
+      summary: String(item.summary || '').trim(),
+      content: String(item.content || '').trim(),
+      cover_image: String(item.cover_image || '').trim(),
+      category: String(item.category || '').trim(),
+      related_species_id: item.related_species_id || null,
+      is_published: Boolean(item.is_published)
+    };
+    if (row.is_published && !row.content) return { ok: false, message: 'Bài xuất bản cần có nội dung.' };
+    const oldCover = item.id ? state.adminGuides.find((g) => g.id === item.id)?.cover_image : '';
+    const res = item.id
+      ? await sb.from('care_guides').update(row).eq('id', item.id)
+      : await sb.from('care_guides').insert(row);
+    if (res.error) return { ok: false, message: res.error.message };
+    if (oldCover && oldCover !== row.cover_image) await removeStorageFilesBestEffort([oldCover]);
+    await Promise.all([refreshPublicData(), fetchAdminGuides()]);
+    return { ok: true };
+  }
+
+  async function deleteGuide(id, coverImage = '') {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
+    const { error } = await sb.from('care_guides').delete().eq('id', id);
+    if (error) return { ok: false, message: error.message };
+    if (coverImage) await removeStorageFilesBestEffort([coverImage]);
+    await Promise.all([refreshPublicData(), fetchAdminGuides()]);
+    return { ok: true };
   }
 
   async function saveFeedback(item) {
@@ -1093,6 +1185,8 @@
       title: `${listing.title || ''} (Bản sao)`.trim(),
       description: listing.description || '',
       price: listing.price ?? '',
+      original_price: listing.original_price ?? '',
+      bird_profile: listing.bird_profile ? Object.assign({}, listing.bird_profile) : {},
       price_negotiable: Boolean(listing.price_negotiable),
       age_group: listing.age_group || 'ADULT',
       gender: listing.gender || 'UNKNOWN',
@@ -1135,7 +1229,8 @@
     consumeCloneDraft,
     signIn, signUp, signOut, updateProfile,
     uploadListingImage, uploadListingVideo, uploadFeedbackImage, uploadGuideImage, drawPhotoWatermark, canvasToBestBlob,
-    saveListing, patchListing, deleteListing, incrementView,
+    saveListing, patchListing, bulkPatchListings, deleteListing, incrementView,
+    fetchAdminGuides, saveGuide, deleteGuide,
     trackContactClick: (listingId, channel) => {
       if (!sb || !listingId || (channel !== 'zalo' && channel !== 'call')) return;
       sb.rpc('track_listing_contact', { p_listing_id: listingId, p_channel: channel }).then(() => {}, () => {});

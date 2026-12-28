@@ -2,6 +2,7 @@
 window.CCMB_Home = function (ui) {
   const { S, appEl, feed, ic, esc, openLightbox, copyText, showToast, renderCard, bindCardActions,
     openModal, closeModal, renderSetupNotice, normalize } = ui;
+  const { image: safeImage } = window.CCMBUtil;
   const results = window.CCMB_Feed({ ...ui, renderHome });
   const illustrations = ['chao mao','cu gay','hut mat','vet','chich choe','bo cau','khuou','vanh khuyen',
     'hoang yen','yen hot','sao','tieu mi','son ca','hong tuoc','bach thanh','cut canh'];
@@ -14,7 +15,7 @@ window.CCMB_Home = function (ui) {
   const edit = (id, label) => `<button id="${id}" type="button" class="icon-btn edit-control" aria-label="${label}">${ic('edit', 16)}</button>`;
 
   function hero({ brand, contact }, editing) {
-    const image = /^https?:\/\//i.test(brand.banner_image_url) ? brand.banner_image_url : 'assets/atelier.webp';
+    const image = safeImage(brand.banner_image_url) || 'assets/atelier.webp';
     const standard = !brand.banner_title || brand.banner_title === window.CCMB_DEFAULTS.brand.banner_title;
     const title = standard ? 'Chim cảnh <em>Miền Bắc</em>' : esc(brand.banner_title);
     const subtitle = brand.banner_subtitle || brand.slogan;
@@ -82,9 +83,10 @@ window.CCMB_Home = function (ui) {
     const items = list.map(s => {
       const idx = illustrations.indexOf(normalize(s.name));
       const style = idx < 0 ? '' : `style="background-position:${(idx%4)*100/3}% ${Math.floor(idx/4)*100/3}%"`;
-      const icon = s.image_url ? `<img loading="lazy" decoding="async" src="${esc(s.image_url)}" alt="">` : idx < 0 ? ic('bird',30) : '';
+      const portrait = safeImage(s.image_url);
+      const icon = portrait ? `<img loading="lazy" decoding="async" src="${esc(portrait)}" alt="">` : idx < 0 ? ic('bird',30) : '';
       return `<div class="species-cell"><button class="species-choice" data-pick-sp="${esc(s.id)}" aria-pressed="${feed.species_id === s.id}">
-        <span class="species-portrait ${idx>=0 && !s.image_url ? 'illustrated' : ''}" ${style}>${icon}<small>${S.countBySpecies(s.id)}</small></span>
+        <span class="species-portrait ${idx>=0 && !portrait ? 'illustrated' : ''}" ${style}>${icon}<small>${S.countBySpecies(s.id)}</small></span>
         ${esc(s.name)}
       </button>${editing ? `<button class="icon-btn edit-control" data-ie-sp="${esc(s.id)}" aria-label="Sửa ${esc(s.name)}">${ic('edit',14)}</button>` : ''}</div>`;
     });
@@ -105,6 +107,12 @@ window.CCMB_Home = function (ui) {
     appEl.innerHTML = `<div class="container home-view">
       ${renderSetupNotice()}
       ${hero(st.settings,editing)}
+      <nav class="discover" aria-label="Khám phá">
+        <button type="button" id="open-matcher">${ic('sparkles',21)} <span>Trợ lý chọn chim<small>Gợi ý theo 3 tiêu chí</small></span>${ic('arrowRight',17)}</button>
+        <a href="#/clip">${ic('play',21)} <span>Clip hót<small>Nghe trước khi chọn</small></span></a>
+        <a href="#/cam-nang">${ic('bookmark',21)} <span>Cẩm nang<small>Chăm chim đúng cách</small></span></a>
+        <a href="#/gioi-thieu">${ic('truck',21)} <span>Tuyến gửi xe<small>Từ Hà Nội đi các tỉnh</small></span></a>
+      </nav>
       ${cards ? rail(`${ic('sparkles',24)} Tin nổi bật`,cards,'featured-rail') : ''}
       ${speciesRail(st,editing)}
       <section id="market-feed"></section>
@@ -118,6 +126,8 @@ window.CCMB_Home = function (ui) {
     if (speciesTrack) speciesTrack.scrollTo({ left: speciesScroll, behavior: 'instant' });
     bindCardActions(appEl);
     results.mount();
+    document.getElementById('open-matcher').onclick = ui.openMatcher;
+    bindFeedback();
     wireHomeExtras();
     document.getElementById('see-birds').onclick = () => {
       Object.assign(feed,{ item_type:'BIRD', accessory_category_id:'', onlyAvailable:true });
@@ -155,7 +165,7 @@ window.CCMB_Home = function (ui) {
           ${recents.map((r) => `
             <a href="#/tin/${esc(r.id)}" class="recent-mini">
               <div class="recent-mini-img">
-                ${r.images?.[0] ? `<img src="${esc(r.images[0])}" alt="${esc(r.title)}" loading="lazy" decoding="async" />` : ic(r.item_type === 'ACCESSORY' ? 'cage' : 'bird', 28)}
+                ${safeImage(r.images?.[0]) ? `<img src="${esc(safeImage(r.images[0]))}" alt="${esc(r.title)}" loading="lazy" decoding="async" />` : ic(r.item_type === 'ACCESSORY' ? 'cage' : 'bird', 28)}
               </div>
               <div class="recent-mini-body">
                 <strong>${esc(r.title)}</strong>
@@ -170,20 +180,21 @@ window.CCMB_Home = function (ui) {
 
   function renderDeliveryFeedbacksSection() {
     const st = S.getState();
-    if (!st.feedbacksReady || !Array.isArray(st.feedbacks) || !st.feedbacks.length) return '';
+    const photos = st.feedbacks.filter(fb => safeImage(fb.image_url));
+    if (!st.feedbacksReady || !photos.length) return '';
     return `
       <section class="feedback-strip-section mt-4" id="customer-feedbacks-section">
         <div class="section-head" style="margin-bottom:10px;">
           <div>
-            <h2 style="font-size:1.18rem;">Khách đã nhận chim (${st.feedbacks.length})</h2>
+            <h2 style="font-size:1.18rem;">Khách đã nhận chim (${photos.length})</h2>
             <p>Hình ảnh giao chim thực tế tới tay anh em Miền Bắc</p>
           </div>
         </div>
         <div class="feedback-grid">
-          ${st.feedbacks.map((fb, idx) => `
+          ${photos.map((fb, idx) => `
             <article class="fb-card" data-fb-idx="${idx}" tabindex="0" role="button" aria-label="Xem ảnh feedback ${esc(fb.species_name || fb.caption || '')}">
               <div class="fb-img-wrap">
-                <img src="${esc(fb.image_url)}" alt="${esc(fb.caption || fb.species_name || 'Khách đã nhận chim')}" loading="lazy" decoding="async" />
+                <img src="${esc(safeImage(fb.image_url))}" alt="${esc(fb.caption || fb.species_name || 'Khách đã nhận chim')}" loading="lazy" decoding="async" />
               </div>
               ${(fb.caption || fb.species_name || fb.customer_area) ? `
                 <div class="fb-body">
@@ -257,7 +268,7 @@ window.CCMB_Home = function (ui) {
     `;
   }
 
-  function wireHomeExtras() {
+  function bindFeedback() {
     const st = S.getState();
     const fbWrap = document.getElementById('customer-feedbacks-section');
     if (fbWrap && Array.isArray(st.feedbacks) && st.feedbacks.length) {
@@ -272,6 +283,9 @@ window.CCMB_Home = function (ui) {
       });
     }
 
+  }
+
+  function wireHomeExtras() {
     document.getElementById('bird-finder-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const sp = document.getElementById('bf-species').value.trim();
@@ -295,5 +309,5 @@ window.CCMB_Home = function (ui) {
       window.open(zaloHref, '_blank', 'noopener,noreferrer');
     });
   }
-  return { renderHome, updateFeedListOnly: results.update, unmount };
+  return { renderHome, renderFeedback: renderDeliveryFeedbacksSection, bindFeedback, updateFeedListOnly: results.update, unmount };
 };

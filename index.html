@@ -32,11 +32,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261228-ccmb17" />
+  <link rel="stylesheet" href="styles.css?v=20261228-ccmb18" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "LocalBusiness",
+    "@type": ["PetStore", "LocalBusiness"],
     "name": "chimcanhmienbac — Chim Cảnh Miền Bắc",
     "description": "Chợ mua bán và giao lưu chim cảnh, lồng chim, cám và phụ kiện uy tín tại Hà Nội và Miền Bắc.",
     "url": "https://chimcanhmienbac.vercel.app/",
@@ -102,7 +102,9 @@
     <nav class="market-nav" aria-label="Chuyên mục"><div class="container">
       <a href="#/" data-nav="/">Chợ chim</a>
       <a href="#/phu-kien" data-nav="/phu-kien">Phụ kiện</a>
-      <a href="#/kinh-nghiem" data-nav="/kinh-nghiem">Kinh nghiệm nuôi chim</a>
+      <a href="#/clip" data-nav="/clip">Clip hót</a>
+      <a href="#/cam-nang" data-nav="/cam-nang">Cẩm nang</a>
+      <a href="#/gioi-thieu" data-nav="/gioi-thieu">Giới thiệu</a>
       <a href="#/lien-he" data-nav="/lien-he">Liên hệ</a>
       <button type="button" id="nav-finder" class="link-btn">Đặt tìm chim</button>
       <a id="nav-call" href="tel:0985290542">Ms Phượng · 0985290542</a>
@@ -141,6 +143,9 @@
           <ul class="footer-links">
             <li><a href="#/">Chợ chim Miền Bắc</a></li>
             <li><a href="#/phu-kien">Phụ kiện &amp; sản phẩm hỗ trợ</a></li>
+            <li><a href="#/clip">Video chim hót</a></li>
+            <li><a href="#/cam-nang">Cẩm nang nuôi chim</a></li>
+            <li><a href="#/gioi-thieu">Giới thiệu &amp; tuyến gửi xe</a></li>
             <li><a href="#/kinh-nghiem">Kinh nghiệm nuôi chim</a></li>
             <li><a href="#/dang-tin">Đăng tin mua bán</a></li>
             <li><a href="#/lien-he">Liên hệ &amp; ký gửi</a></li>
@@ -203,9 +208,14 @@
   </div>
   <div class="lightbox-backdrop" id="lightbox-backdrop" aria-hidden="true">
     <button type="button" class="lightbox-nav prev" id="lb-prev" aria-label="Ảnh trước">‹</button>
-    <img id="lightbox-img" src="" alt="Xem ảnh phóng to" />
+    <img id="lightbox-img" draggable="false" alt="Xem ảnh phóng to" />
     <button type="button" class="lightbox-nav next" id="lb-next" aria-label="Ảnh sau">›</button>
     <span class="lightbox-counter tabular" id="lb-counter"></span>
+    <div class="lb-tools" role="group" aria-label="Thu phóng ảnh">
+      <button type="button" id="lb-minus" aria-label="Thu nhỏ">−</button>
+      <button type="button" id="lb-reset" aria-label="Đặt lại mức thu phóng">1×</button>
+      <button type="button" id="lb-plus" aria-label="Phóng to">+</button>
+    </div>
     <button type="button" class="lightbox-close" id="lb-close" aria-label="Đóng">×</button>
   </div>
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
@@ -213,20 +223,22 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <!-- App Modules -->
-  <script src="js/icons.js?v=20261228-ccmb17" defer></script>
-  <script src="js/config.js?v=20261228-ccmb17" defer></script>
-  <script src="js/supabase-client.js?v=20261228-ccmb17" defer></script>
-  <script src="js/store.js?v=20261228-ccmb17" defer></script>
-  <script src="js/features/listing.js?v=20261228-ccmb17" defer></script>
-  <script src="js/features/social.js?v=20261228-ccmb17" defer></script>
-  <script src="js/features/share-card.js?v=20261228-ccmb17" defer></script>
-  <script src="js/features/inline-edit.js?v=20261228-ccmb17" defer></script>
-  <script src="js/features/compare.js?v=20261228-ccmb17" defer></script>
-  <script src="js/features/cards.js?v=20261228-ccmb17" defer></script>
-  <script src="js/views/feed.js?v=20261228-ccmb17" defer></script>
-  <script src="js/views/home.js?v=20261228-ccmb17" defer></script>
-  <script src="js/views/detail.js?v=20261228-ccmb17" defer></script>
-  <script src="js/views/pages.js?v=20261228-ccmb17" defer></script>
-  <script src="js/app.js?v=20261228-ccmb17" defer></script>
+  <script src="js/icons.js?v=20261228-ccmb18" defer></script>
+  <script src="js/config.js?v=20261228-ccmb18" defer></script>
+  <script src="js/supabase-client.js?v=20261228-ccmb18" defer></script>
+  <script src="js/util.js?v=20261228-ccmb18" defer></script>
+  <script src="js/features/matcher.js?v=20261228-ccmb18" defer></script>
+  <script src="js/store.js?v=20261228-ccmb18" defer></script>
+  <script src="js/features/listing.js?v=20261228-ccmb18" defer></script>
+  <script src="js/features/social.js?v=20261228-ccmb18" defer></script>
+  <script src="js/features/share-card.js?v=20261228-ccmb18" defer></script>
+  <script src="js/features/inline-edit.js?v=20261228-ccmb18" defer></script>
+  <script src="js/features/compare.js?v=20261228-ccmb18" defer></script>
+  <script src="js/features/cards.js?v=20261228-ccmb18" defer></script>
+  <script src="js/views/feed.js?v=20261228-ccmb18" defer></script>
+  <script src="js/views/home.js?v=20261228-ccmb18" defer></script>
+  <script src="js/views/detail.js?v=20261228-ccmb18" defer></script>
+  <script src="js/views/pages.js?v=20261228-ccmb18" defer></script>
+  <script src="js/app.js?v=20261228-ccmb18" defer></script>
 </body>
 </html>

@@ -119,6 +119,10 @@
           <label for="ie-price-input">Giá bán (VNĐ)</label>
           <input id="ie-price-input" type="number" min="0" step="1000" inputmode="numeric" class="input tabular" name="price" value="${listing.price ? esc(listing.price) : ''}" placeholder="VD: 1200000" ${isNeg ? 'disabled' : ''} />
         </div>
+        ${S.getState().v3Ready ? `<div class="field mb-2">
+          <label for="ie-orig-price-input">Giá gốc (để gạch ngang nếu đang giảm)</label>
+          <input id="ie-orig-price-input" type="number" min="0" step="1000" inputmode="numeric" class="input tabular" name="original_price" value="${listing.original_price ? esc(listing.original_price) : ''}" placeholder="VD: 1500000" ${isNeg ? 'disabled' : ''} />
+        </div>` : ''}
         <label class="checkbox-row mb-3">
           <input type="checkbox" id="ie-price-neg" name="price_negotiable" ${isNeg ? 'checked' : ''} />
           Giá thương lượng / Liên hệ
@@ -130,10 +134,12 @@
       </form>
     `);
     const priceInput = document.getElementById('ie-price-input');
+    const origInput = document.getElementById('ie-orig-price-input');
     const negCheck = document.getElementById('ie-price-neg');
     negCheck.addEventListener('change', () => {
       priceInput.disabled = negCheck.checked;
-      if (negCheck.checked) priceInput.value = '';
+      if (origInput) origInput.disabled = negCheck.checked;
+      if (negCheck.checked) { priceInput.value = ''; if (origInput) origInput.value = ''; }
     });
     document.getElementById('ie-price-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -150,6 +156,14 @@
         price_negotiable: neg,
         price: neg || numVal === null || numVal === 0 ? null : Math.round(numVal)
       };
+      if (origInput && S.getState().v3Ready) {
+        const rawOrig = origInput.value.trim();
+        const origVal = rawOrig === '' ? null : Number(rawOrig);
+        if (!neg && origVal !== null && patch.price && origVal < patch.price) {
+          return showToast('Giá gốc không được thấp hơn giá bán.', 'error');
+        }
+        patch.original_price = (!neg && origVal !== null && patch.price && origVal > patch.price) ? Math.round(origVal) : null;
+      }
       const res = await S.patchListing(listing.id, patch);
       btn.disabled = false;
       if (!res.ok) return showToast(res.message || 'Không lưu được giá mới.', 'error');

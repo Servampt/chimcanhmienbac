@@ -189,6 +189,46 @@
               </div>
             </div>
 
+            ${st.v3Ready ? `
+              <div class="field mb-2">
+                <label for="lf-orig-price">Giá gốc (tùy chọn — để gạch ngang nếu đang giảm giá)</label>
+                <input type="number" class="input tabular" id="lf-orig-price" name="original_price" min="0" step="1000"
+                  value="${editListing?.original_price ?? ''}" placeholder="VD: 800000 (phải lớn hơn giá bán)" ${editListing?.price_negotiable ? 'disabled' : ''} />
+              </div>
+              <details class="lf-dossier mb-2" ${editListing?.bird_profile && Object.values(editListing.bird_profile).some(Boolean) ? 'open' : ''}>
+                <summary>Hồ sơ Nghệ nhân (tùy chọn — tăng uy tín chốt đơn)</summary>
+                <div class="form-grid-2 mt-2">
+                  <div class="field">
+                    <label for="lf-bp-tameness">Mức độ thuần</label>
+                    <select class="select" id="lf-bp-tameness" name="bp_tameness">
+                      <option value="">— Chưa chọn —</option>
+                      ${['Mộc', 'Mộc dở', 'Thuần', 'Cực thuần'].map((v) => `<option value="${esc(v)}" ${editListing?.bird_profile?.tameness === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="lf-bp-origin">Vùng miền / Nguồn gốc</label>
+                    <input class="input" id="lf-bp-origin" name="bp_origin" value="${esc(editListing?.bird_profile?.origin || '')}" placeholder="VD: Huế, Quảng Nam, nuôi sinh sản" />
+                  </div>
+                  <div class="field">
+                    <label for="lf-bp-plumage">Tình trạng lông</label>
+                    <input class="input" id="lf-bp-plumage" name="bp_plumage" value="${esc(editListing?.bird_profile?.plumage || '')}" placeholder="VD: Xong lông 100%, mượt ôm sát" />
+                  </div>
+                  <div class="field">
+                    <label for="lf-bp-diet">Chế độ cám đang ăn</label>
+                    <input class="input" id="lf-bp-diet" name="bp_diet" value="${esc(editListing?.bird_profile?.diet || '')}" placeholder="VD: Cám dưỡng, dế & hoa quả" />
+                  </div>
+                  <div class="field">
+                    <label for="lf-bp-style">Phong cách / Độ căng</label>
+                    <input class="input" id="lf-bp-style" name="bp_style" value="${esc(editListing?.bird_profile?.style || '')}" placeholder="VD: Cánh chớp, sàng cầu, hót bền" />
+                  </div>
+                  <div class="field">
+                    <label for="lf-bp-notes">Ghi chú đi giàn / bảo hành</label>
+                    <input class="input" id="lf-bp-notes" name="bp_notes" value="${esc(editListing?.bird_profile?.notes || '')}" placeholder="VD: Bao tật lỗi, đi giàn ổn" />
+                  </div>
+                </div>
+              </details>
+            ` : ''}
+
             <div class="form-grid-3 mb-2">
               <div class="field">
                 <label for="lf-province">Tỉnh / Thành phố</label>
@@ -692,6 +732,12 @@
         }
         submit.textContent = 'Đang lưu tin…';
         progress.hidden = true;
+        const priceNum = Number(fd.get('price') || 0);
+        const origRaw = String(fd.get('original_price') || '').trim();
+        const origNum = origRaw === '' ? null : Number(origRaw);
+        if (st.v3Ready && !negCheck.checked && origNum !== null && priceNum > 0 && origNum < priceNum) {
+          return showToast('Giá gốc không được thấp hơn giá bán.', 'error');
+        }
         const payload = {
           id: isEdit ? editListing.id : undefined,
           item_type: itemType,
@@ -700,6 +746,15 @@
           title: fd.get('title'),
           description: fd.get('description'),
           price: fd.get('price'),
+          original_price: origRaw,
+          bird_profile: st.v3Ready ? {
+            tameness: fd.get('bp_tameness') || '',
+            origin: fd.get('bp_origin') || '',
+            plumage: fd.get('bp_plumage') || '',
+            diet: fd.get('bp_diet') || '',
+            style: fd.get('bp_style') || '',
+            notes: fd.get('bp_notes') || ''
+          } : undefined,
           price_negotiable: negCheck.checked,
           age_group: fd.get('age_group') || 'ADULT',
           gender: fd.get('gender') || 'UNKNOWN',
