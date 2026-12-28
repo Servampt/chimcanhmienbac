@@ -1,43 +1,27 @@
 // =========================================================
 // chimcanhmienbac — Feature: Đăng tin Chim cảnh & Phụ kiện
-// Hỗ trợ nén ảnh client-side (max 1200px JPEG), tối đa 6 ảnh,
-// upload Supabase Storage bucket 'listings' (fallback gọn).
-// =========================================================
-
+// Tối đa 10 ảnh, xử lý tuần tự để hạn chế bộ nhớ trên điện thoại.
 (function () {
   function esc(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  function compressToBlob(file, maxSize = 1200, quality = 0.78, watermark = false, S = null) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Không đọc được file ảnh.'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('File ảnh không hợp lệ.'));
-        img.onload = () => {
-          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          if (watermark && S?.drawPhotoWatermark) S.drawPhotoWatermark(canvas);
-          if (S?.canvasToBestBlob) {
-            S.canvasToBestBlob(canvas, quality).then(resolve, reject);
-            return;
-          }
-          canvas.toBlob((blob) => {
-            if (!blob) return reject(new Error('Không nén được ảnh.'));
-            resolve({ blob, ext: 'jpg', preview: canvas.toDataURL('image/jpeg', 0.65) });
-          }, 'image/jpeg', quality);
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
+  async function compressToBlob(file, maxSize, quality, watermark, S) {
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) throw new Error('Định dạng không hợp lệ.');
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    try {
+      img.src = url;
+      await img.decode();
+      const scale = Math.min(1, maxSize / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (watermark) S.drawPhotoWatermark(canvas);
+      return await S.canvasToBestBlob(canvas, quality);
+    } finally { URL.revokeObjectURL(url); }
   }
 
   function getProvinces(locations) {
@@ -48,7 +32,7 @@
     return locations.filter((l) => l.province === province && l.district).map((l) => l.district);
   }
 
-  function renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal, editListing = null, onDone }) {
+  function renderForm({ appEl, S, renderCard, showToast, openModal, closeModal, openAuthModal, editListing = null, onDone }) {
     const st = S.getState();
     if (!st.user?.id) {
       appEl.innerHTML = `
@@ -91,7 +75,7 @@
     const initType = editListing?.item_type || 'BIRD';
     const existingImages = (!isClone && Array.isArray(editListing?.images)) ? [...editListing.images] : [];
     // item: { url?, blob?, preview }
-    let mediaItems = existingImages.map((u) => ({ url: u, preview: u }));
+    const mediaItems = existingImages.map((u) => ({ url: u, preview: u }));
 
     appEl.innerHTML = `
       <section class="section">
@@ -111,6 +95,10 @@
           </div>
 
           <form id="ccmb-listing-form" class="card-panel">
+            <div id="lf-draft" class="mb-2" hidden>
+              <span>Đã khôi phục bản nháp • <button class="link-btn" id="lf-clear-draft" type="button">Xóa nháp</button></span>
+              <small>Ảnh từ máy cần được chọn lại.</small>
+            </div>
             <div class="type-switch mb-3">
               <label class="type-option ${initType === 'BIRD' ? 'active' : ''}">
                 <input type="radio" name="item_type" value="BIRD" ${initType === 'BIRD' ? 'checked' : ''} />
@@ -118,7 +106,7 @@
               </label>
               <label class="type-option ${initType === 'ACCESSORY' ? 'active' : ''}">
                 <input type="radio" name="item_type" value="ACCESSORY" ${initType === 'ACCESSORY' ? 'checked' : ''} />
-                <span>🪺 Phụ kiện / Hỗ trợ</span>
+                <span>🪺 Phụ kiện</span>
               </label>
             </div>
 
@@ -126,7 +114,7 @@
               <label for="lf-title">Tiêu đề tin đăng <span class="req">*</span></label>
               <input class="input" id="lf-title" name="title" maxlength="120" required
                 value="${esc(editListing?.title || '')}"
-                placeholder="VD: Chào mào bổi thuần 1 mùa, hót ché tốt tại Hoàng Mai" />
+                placeholder="VD: Chào mào thuần 1 mùa" />
             </div>
 
             <div class="form-grid-2 mb-2" id="lf-bird-fields" style="${initType === 'BIRD' ? '' : 'display:none;'}">
@@ -163,7 +151,8 @@
               </div>
               <div class="field">
                 <label for="lf-traits">Đặc điểm nổi bật</label>
-                <input class="input" id="lf-traits" name="bird_traits" value="${esc(editListing?.bird_traits || '')}" placeholder="VD: Thuần, hót đấu, biết nói, đang đẻ..." />
+                <input class="input" id="lf-traits" name="bird_traits" value="${esc(editListing?.bird_traits || '')}" placeholder="VD: Thuần, hót đấu…" />
+                <div class="lf-traits">${['Thuần', 'Căng lửa', 'Hót đấu', 'Biết nói', 'Dạn người', 'Ăn cám'].map(t => `<button type="button" data-trait="${t}">${t}</button>`).join('')}</div>
               </div>
             </div>
 
@@ -233,12 +222,12 @@
             </div>
 
             <div class="field mb-2">
-              <label for="lf-video">Video chim hót / bay thực tế (tải file MP4 trực tiếp hoặc dán link YouTube/TikTok)</label>
-              <input class="input" id="lf-video" name="video_url" value="${esc(editListing?.video_url || '')}" placeholder="https://youtube.com/... hoặc chọn file video bên dưới" />
+              <label for="lf-video">Video thực tế (không bắt buộc)</label>
+              <input class="input" id="lf-video" name="video_url" value="${esc(editListing?.video_url || '')}" placeholder="Link YouTube / TikTok" />
               <div class="flex-gap mt-1">
                 <input type="file" id="lf-video-file" accept="video/mp4,video/webm,video/quicktime" hidden />
-                <button type="button" class="btn btn-sm btn-outline" id="lf-pick-video-btn">${window.CCMB_ICONS?.icon('video', 15) || ''} Tải video từ máy (tối đa 45MB)</button>
-                <small class="text-muted" id="lf-video-status">${editListing?.video_url ? 'Đã có video đính kèm.' : 'Không bắt buộc.'}</small>
+                <button type="button" class="btn btn-sm btn-outline" id="lf-pick-video-btn">${window.CCMB_ICONS?.icon('video', 15) || ''} Tải video từ máy · ≤ 45 MB</button>
+                <small class="text-muted" role="status" id="lf-video-status">${editListing?.video_url ? 'Đã có video đính kèm.' : ''}</small>
               </div>
               <div class="video-tip">
                 ${window.CCMB_ICONS?.icon('info', 15) || ''}
@@ -247,25 +236,27 @@
             </div>
 
             <div class="field mb-2">
-              <label>Ảnh thực tế (tối đa 10 ảnh — kéo thả hoặc chọn file, tự nén nhẹ)</label>
-              <div class="dropzone" id="lf-dropzone">
-                <input type="file" id="lf-files" accept="image/*" multiple hidden />
-                <div class="inline-icon-btn" style="justify-content:center;">${window.CCMB_ICONS?.icon('upload', 18) || ''} Bấm chọn ảnh hoặc kéo thả ảnh vào đây</div>
-                <small class="text-muted">Tối đa 10 ảnh • JPG/PNG/WebP • tự động nén dưới 1200px</small>
+              <label>Ảnh thực tế</label>
+              <div class="dropzone" id="lf-dropzone" tabindex="0" role="button">
+                <input type="file" id="lf-files" accept="image/jpeg,image/png,image/webp" multiple hidden />
+                <div class="inline-icon-btn" style="justify-content:center;">${window.CCMB_ICONS?.icon('upload', 18) || ''} Chọn ảnh từ máy</div>
+                <small class="text-muted">Tối đa 10 ảnh • JPG, PNG, WebP <span>• Tự nén 1200px</span></small>
               </div>
-              <label class="checkbox-row mt-1" style="font-size:0.84rem;">
+              <label class="checkbox-row mt-1 lf-watermark">
                 <input type="checkbox" id="lf-watermark" ${(isAdmin && (!editListing || editListing.seller_type === 'SHOP')) ? 'checked' : ''} />
-                Đóng dấu ảnh (watermark: <strong>${esc(st.settings.brand?.name || 'chimcanhmienbac')} • ${esc(st.settings.contact?.hotline || '0985290542')}</strong>)
+                <span>Đóng dấu ảnh (watermark)<small>chimcanhmienbac • 0985290542</small></span>
               </label>
+              <div id="lf-progress" role="status" hidden><span></span><progress aria-label="Tiến trình ảnh"></progress></div>
               <div class="upload-previews" id="lf-previews"></div>
               <div class="field mt-1">
-                <input class="input" id="lf-img-url" placeholder="Hoặc dán URL ảnh rồi nhấn Thêm..." />
+                <input class="input" id="lf-img-url" placeholder="Hoặc dán URL ảnh" />
                 <button type="button" class="btn btn-sm btn-outline mt-1" id="lf-add-url-btn" style="align-self:flex-start;">+ Thêm URL ảnh</button>
               </div>
             </div>
 
             <div class="field mb-3">
               <label for="lf-desc">Mô tả chi tiết <span class="req">*</span></label>
+              <button class="link-btn" type="button" id="lf-template">+ Chèn mẫu mô tả nhanh</button>
               <textarea class="textarea" id="lf-desc" name="description" rows="5" required
                 placeholder="Ghi rõ nguồn gốc nuôi cảnh hợp pháp, độ dạn người, giọng hót, sức khỏe, chế độ ăn, địa chỉ xem chim trực tiếp...">${esc(editListing?.description || '')}</textarea>
             </div>
@@ -308,6 +299,7 @@
               Chỉ đăng mua bán các loài chim cảnh, vật nuôi sinh sản hợp pháp theo quy định bảo vệ động vật hoang dã tại Việt Nam.
             </div>
 
+            <button type="button" class="btn btn-outline mb-2" id="lf-preview">Xem trước thẻ tin</button>
             <button type="submit" class="btn btn-primary btn-lg" style="width:100%;" id="lf-submit-btn">
               ${isEdit ? 'Lưu thay đổi tin đăng' : isAdmin ? 'Đăng tin ngay' : 'Gửi tin đăng'}
             </button>
@@ -347,60 +339,236 @@
       distList.innerHTML = getDistricts(st.locations, provSel.value).map((d) => `<option value="${esc(d)}"></option>`).join('');
     });
 
-    function renderPreviews() {
-      previewsEl.innerHTML = mediaItems.map((m, idx) => `
-        <div class="upload-thumb">
-          <img src="${esc(m.preview)}" alt="Ảnh ${idx + 1}" />
-          ${idx === 0 ? '<span class="thumb-main-tag">Ảnh bìa</span>' : ''}
-          <button type="button" class="upload-remove" data-rm="${idx}" aria-label="Xóa ảnh">✕</button>
-        </div>
-      `).join('');
-      previewsEl.querySelectorAll('[data-rm]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          mediaItems.splice(Number(btn.getAttribute('data-rm')), 1);
-          renderPreviews();
-        });
-      });
+    const uid = st.user.id;
+    const draftKey = !isEdit && !isClone ? `ccmb:post:${uid}` : null;
+    const draftBanner = form.querySelector('#lf-draft');
+    const traitInput = form.querySelector('#lf-traits');
+    const watermark = form.querySelector('#lf-watermark');
+    const submit = form.querySelector('#lf-submit-btn');
+    const previewBtn = form.querySelector('#lf-preview');
+    const progress = form.querySelector('#lf-progress');
+    const video = form.querySelector('#lf-video');
+    const videoStatus = form.querySelector('#lf-video-status');
+    const picker = form.querySelector('#lf-pick-video-btn');
+    let busy = false;
+    let disposed = false;
+    let draftTimer;
+    let dirty = false;
+    const active = () => !disposed && form.isConnected && S.getState().user?.id === uid;
+    const fields = ['item_type','title','species_id','age_group','gender','bird_traits','accessory_category_id',
+      'stock_qty','price','price_negotiable','province','district','ward','description','video_url'];
+    function saveDraft() {
+      clearTimeout(draftTimer);
+      if (!draftKey || !dirty) return;
+      const values = { watermark: watermark.checked };
+      for (const key of fields) {
+        const control = form.elements.namedItem(key);
+        values[key] = control.type === 'checkbox' ? control.checked : control.value;
+      }
+      if (!/^https?:\/\//i.test(values.video_url)) delete values.video_url;
+      try {
+        localStorage.setItem(draftKey, JSON.stringify(values));
+        dirty = false;
+      } catch { showToast('Không thể lưu nháp trên thiết bị này.', 'error'); }
     }
-    renderPreviews();
-
-    async function handleFiles(fileList) {
-      const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
-      const remain = Math.max(0, 10 - mediaItems.length);
-      if (!remain) return showToast('Tối đa 10 ảnh cho mỗi tin đăng.', 'error');
-      const useWm = Boolean(document.getElementById('lf-watermark')?.checked);
-      for (const f of files.slice(0, remain)) {
-        try {
-          const item = await compressToBlob(f, 1200, 0.78, useWm, S);
-          mediaItems.push(item);
-        } catch (err) {
-          showToast(err.message || 'Không xử lý được ảnh.', 'error');
+    function queueDraft() {
+      if (!draftKey || !active()) return;
+      dirty = true;
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(saveDraft, 280);
+    }
+    function clearDraft() {
+      if (!draftKey) return;
+      clearTimeout(draftTimer);
+      dirty = false;
+      try { localStorage.removeItem(draftKey); } catch { return showToast('Không thể xóa nháp.', 'error'); }
+      draftBanner.hidden = true;
+    }
+    function syncFields() {
+      form.querySelector('input[name=item_type]:checked').dispatchEvent(new Event('change'));
+      provSel.dispatchEvent(new Event('change'));
+      negCheck.dispatchEvent(new Event('change'));
+      syncTraits();
+    }
+    if (draftKey) {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(draftKey)); } catch {}
+      if (saved && typeof saved === 'object') {
+        for (const key of fields) {
+          const el = form.elements.namedItem(key);
+          if (el.type === 'checkbox') el.checked = saved[key] === true;
+          else if (typeof saved[key] === 'string' && (!el.options || [...el.options].some(o => o.value === saved[key]))) el.value = saved[key];
         }
+        watermark.checked = saved.watermark === true;
+        draftBanner.hidden = false;
+      }
+      form.querySelector('#lf-clear-draft').onclick = () => {
+        clearDraft();
+        form.reset();
+        mediaItems.forEach(release);
+        mediaItems.length = 0;
+        renderPreviews();
+        syncFields();
+        videoStatus.textContent = '';
+      };
+      form.addEventListener('input', queueDraft);
+      form.addEventListener('change', queueDraft);
+      window.addEventListener('pagehide', saveDraft);
+    }
+    syncFields();
+    traitInput.addEventListener('input', syncTraits);
+    function syncTraits() {
+      const selected = traitInput.value.toLowerCase().split(/[,;]+/).map(t => t.trim());
+      form.querySelectorAll('[data-trait]').forEach(b => b.setAttribute('aria-pressed', String(selected.includes(b.dataset.trait.toLowerCase()))));
+    }
+    form.querySelectorAll('[data-trait]').forEach(b => b.onclick = () => {
+      const values = traitInput.value.split(/[,;]+/).map(t => t.trim()).filter(Boolean);
+      const index = values.findIndex(t => t.toLowerCase() === b.dataset.trait.toLowerCase());
+      if (index === -1) values.push(b.dataset.trait);
+      else values.splice(index, 1);
+      traitInput.value = values.join(', ');
+      syncTraits();
+      queueDraft();
+    });
+    form.querySelector('#lf-template').onclick = () => {
+      const bird = form.elements.item_type.value === 'BIRD';
+      const select = form.elements[bird ? 'species_id' : 'accessory_category_id'];
+      const name = select.value ? select.selectedOptions[0].textContent.trim() : bird ? 'Chim cảnh' : 'Phụ kiện';
+      const desc = form.elements.description;
+      const lines = bird ? [name, 'Nguồn gốc nuôi cảnh hợp pháp: …', `Giới tính: ${form.querySelector('#lf-gender').selectedOptions[0].textContent}`,
+        `Đặc điểm: ${traitInput.value.trim() || '…'}`, 'Tình trạng sức khỏe: …'] : [name, 'Kích thước / chất liệu: …', 'Tình trạng: …'];
+      lines.push('Cam kết giao dịch: …', `Liên hệ Zalo Ms Phượng: ${st.settings.contact.hotline}`);
+      desc.value = [desc.value.trim(), lines.join('\n')].filter(Boolean).join('\n\n');
+      queueDraft();
+      desc.focus();
+    };
+    previewBtn.onclick = () => {
+      const data = Object.fromEntries(new FormData(form));
+      const card = renderCard({ ...data, id: 'preview', title: data.title.trim() || 'Tiêu đề tin đăng',
+        images: mediaItems.filter(m => m.preview).map(m => m.preview), profiles: st.user,
+        price_negotiable: negCheck.checked, seller_type: data.seller_type || 'PERSONAL' }, 'grid', true);
+      openModal(`<div class="modal-head"><h3>Xem trước thẻ tin</h3><button type="button" class="icon-btn" data-close-modal aria-label="Đóng">×</button></div><div class="lf-card-preview" inert>${card}</div>`, 'lf-modal');
+      const preview = document.querySelector('.lf-card-preview');
+      preview.querySelectorAll('button,.admin-inline-bar').forEach(el => el.remove());
+      preview.querySelectorAll('a').forEach(el => el.removeAttribute('href'));
+      preview.querySelector('img')?.classList.add('is-loaded');
+    };
+
+    function release(item) {
+      if (item.preview?.startsWith('blob:')) URL.revokeObjectURL(item.preview);
+    }
+    window.CCMBListing.dispose = () => {
+      disposed = true;
+      saveDraft();
+      window.removeEventListener('pagehide', saveDraft);
+      mediaItems.forEach(release);
+      window.CCMBListing.dispose = null;
+    };
+    function setBusy(value, text = '') {
+      busy = value;
+      form.setAttribute('aria-busy', String(value));
+      submit.disabled = previewBtn.disabled = picker.disabled = fileInput.disabled = watermark.disabled = value;
+      form.querySelector('#lf-clear-draft').disabled = value;
+      form.querySelector('#lf-add-url-btn').disabled = value;
+      progress.hidden = !text;
+      progress.querySelector('span').textContent = text;
+      if (!text) progress.querySelector('progress').removeAttribute('value');
+      previewsEl.querySelectorAll('button').forEach(b => b.disabled = value || b.dataset.edge === 'true');
+    }
+    function step(text, n, total) {
+      setBusy(true, `${text} ${n}/${total}`);
+      const bar = progress.querySelector('progress');
+      bar.max = total;
+      bar.value = n - 1;
+    }
+    function renderPreviews() {
+      previewsEl.innerHTML = mediaItems.map((m, i) => `
+        <div class="lf-photo" data-index="${i}">
+          <div class="upload-thumb">
+            ${m.preview ? `<img src="${esc(m.preview)}" decoding="async" alt="Ảnh ${i + 1}">` : 'Chưa đọc được ảnh'}
+            ${i === 0 && m.preview ? '<span class="thumb-main-tag">Ảnh bìa</span>' : ''}
+            <button type="button" class="upload-remove" data-op="remove" aria-label="Xóa ảnh ${i + 1}">×</button>
+          </div>
+          <div class="lf-order">
+            <button type="button" data-op="prev" data-edge="${i === 0}" aria-label="Đưa ảnh ${i + 1} sang trái">◀</button>
+            <button type="button" data-op="cover" data-edge="${i === 0}" aria-label="Đặt ảnh ${i + 1} làm ảnh bìa">${i ? 'Làm bìa' : 'Bìa'}</button>
+            <button type="button" data-op="next" data-edge="${i === mediaItems.length-1}" aria-label="Đưa ảnh ${i + 1} sang phải">▶</button>
+          </div>
+          ${m.error ? `<div class="lf-error">${esc(m.error)} <button type="button" class="link-btn" data-op="retry">Thử lại</button></div>` : ''}
+        </div>`).join('');
+      previewsEl.querySelectorAll('button').forEach(b => b.disabled = busy || b.dataset.edge === 'true');
+    }
+    async function compress(item) {
+      try {
+        const out = await compressToBlob(item.file, 1200, 0.78, watermark.checked, S);
+        if (!active()) return;
+        Object.assign(item, out, { preview: URL.createObjectURL(out.blob), error: '', file: null });
+      } catch { item.error = 'Không nén được ảnh. Hãy chọn JPG, PNG hoặc WebP.'; }
+    }
+    async function handleFiles(fileList) {
+      if (busy) return;
+      const files = Array.from(fileList || []);
+      const picked = files.slice(0, Math.max(0, 10 - mediaItems.length));
+      if (picked.length < files.length) showToast('Tối đa 10 ảnh cho mỗi tin đăng.', 'error');
+      try {
+        for (const [i, file] of picked.entries()) {
+          step('Đang nén ảnh', i+1, picked.length);
+          const item = { file };
+          await compress(item);
+          if (!active()) return;
+          mediaItems.push(item);
+          renderPreviews();
+        }
+      } finally { setBusy(false); }
+    }
+    async function upload(item) {
+      if (item.url) return true;
+      if (!item.blob) return false;
+      const result = await S.uploadListingImage(item.blob);
+      item.error = result.ok ? '' : result.message;
+      if (result.ok) item.url = result.url;
+      return result.ok;
+    }
+    previewsEl.onclick = async e => {
+      const b = e.target.closest('[data-op]');
+      if (!b || busy) return;
+      const i = Number(b.closest('[data-index]').dataset.index);
+      const item = mediaItems[i];
+      const op = b.dataset.op;
+      if (op === 'retry') {
+        setBusy(true, item.blob ? 'Đang tải lại ảnh…' : 'Đang nén lại…');
+        try {
+          if (!item.blob) await compress(item);
+          else if (await upload(item) && active()) showToast('Đã tải lại ảnh. Bấm gửi tin để hoàn tất.', 'success');
+        } finally { setBusy(false); }
+      } else {
+        mediaItems.splice(i, 1);
+        if (op === 'remove') release(item);
+        else mediaItems.splice(op === 'cover' ? 0 : i + (op === 'prev' ? -1 : 1), 0, item);
       }
       renderPreviews();
-    }
+    };
+    renderPreviews();
+    const videoFile = form.querySelector('#lf-video-file');
+    picker.onclick = () => videoFile.click();
+    video.oninput = () => { videoStatus.textContent = ''; videoStatus.classList.remove('lf-error'); };
+    videoFile.onchange = async () => {
+      const file = videoFile.files[0];
+      if (!file || busy) return;
+      videoFile.value = '';
+      video.readOnly = true;
+      setBusy(true);
+      videoStatus.classList.remove('lf-error');
+      videoStatus.textContent = 'Đang tải video…';
+      try {
+        const result = await S.uploadListingVideo(file);
+        if (!active()) return;
+        videoStatus.classList.toggle('lf-error', !result.ok);
+        videoStatus.textContent = result.ok ? 'Đã tải video thành công.' : result.message;
+        if (result.ok) { video.value = result.url; queueDraft(); }
+      } finally { video.readOnly = false; setBusy(false); }
+    };
 
-    document.getElementById('lf-pick-video-btn')?.addEventListener('click', () => {
-      document.getElementById('lf-video-file')?.click();
-    });
-    document.getElementById('lf-video-file')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      const statusEl = document.getElementById('lf-video-status');
-      if (!file) return;
-      if (file.size > 25 * 1024 * 1024) {
-        showToast('Video > 25MB — khuyên dán link YouTube/TikTok để load nhanh & tiết kiệm dung lượng.', 'info');
-      }
-      if (statusEl) statusEl.textContent = 'Đang tải video lên Supabase Storage...';
-      const up = await S.uploadListingVideo(file);
-      e.target.value = '';
-      if (!up.ok) {
-        if (statusEl) statusEl.textContent = up.message || 'Không tải được video.';
-        return showToast(up.message || 'Không tải được video.', 'error');
-      }
-      document.getElementById('lf-video').value = up.url;
-      if (statusEl) statusEl.textContent = '✓ Đã tải video thành công!';
-      showToast('Đã tải video lên thành công!', 'success');
-    });
 
     document.getElementById('lf-quick-add-sp')?.addEventListener('click', () => {
       if (typeof openModal !== 'function') return;
@@ -430,7 +598,7 @@
         const sel = document.getElementById('lf-species');
         sel.innerHTML = `<option value="">— Chọn loài chim —</option>` + list.map((s) => `<option value="${esc(s.id)}">${esc(s.emoji || '🐦')} ${esc(s.name)}</option>`).join('');
         const created = list.find((s) => s.name.toLowerCase() === fd.name.trim().toLowerCase());
-        if (created) sel.value = created.id;
+        if (created) { sel.value = created.id; queueDraft(); }
         closeModal?.();
         showToast(`Đã thêm loài "${fd.name}" và tự chọn sẵn!`, 'success');
       });
@@ -457,13 +625,16 @@
         const sel = document.getElementById('lf-acccat');
         sel.innerHTML = `<option value="">— Chọn danh mục —</option>` + list.map((c) => `<option value="${esc(c.id)}">${esc(c.icon || '🧺')} ${esc(c.name)}</option>`).join('');
         const created = list.find((c) => c.name.toLowerCase() === fd.name.trim().toLowerCase());
-        if (created) sel.value = created.id;
+        if (created) { sel.value = created.id; queueDraft(); }
         closeModal?.();
         showToast(`Đã thêm danh mục "${fd.name}" và tự chọn sẵn!`, 'success');
       });
     });
 
-    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('click', e => { if (e.target !== fileInput) fileInput.click(); });
+    dropzone.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+    });
     fileInput.addEventListener('change', (e) => { handleFiles(e.target.files); fileInput.value = ''; });
     dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag'); });
     dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
@@ -485,7 +656,7 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const btn = document.getElementById('lf-submit-btn');
+      if (busy || !active()) return;
       const fd = new FormData(form);
       const itemType = fd.get('item_type') || 'BIRD';
       if (itemType === 'BIRD' && !fd.get('species_id')) {
@@ -495,65 +666,72 @@
         return showToast('Vui lòng chọn danh mục phụ kiện.', 'error');
       }
 
-      btn.disabled = true;
-      const origTxt = btn.textContent;
-      btn.textContent = 'Đang tải ảnh & lưu tin...';
-
-      const finalUrls = [];
-      let storageFallbackWarned = false;
-      for (const m of mediaItems) {
-        if (m.url) {
-          finalUrls.push(m.url);
-        } else if (m.blob) {
-          const up = await S.uploadListingImage(m.blob, m.ext || 'jpg');
-          if (up.ok && up.url) {
-            finalUrls.push(up.url);
-          } else {
-            // Graceful fallback: nén nhỏ thêm thành data URL nếu chưa tạo bucket 'listings'
-            if (!storageFallbackWarned) {
-              storageFallbackWarned = true;
-              showToast('Bucket Storage "listings" chưa sẵn sàng — đang lưu tạm ảnh nén nhẹ.', 'info');
+      const original = submit.textContent;
+      saveDraft();
+      setBusy(true);
+      form.inert = true;
+      try {
+        const finalUrls = [];
+        const total = mediaItems.filter(m => !m.url).length;
+        let n = 0;
+        for (const item of mediaItems) {
+          if (!item.url) {
+            step('Đang tải ảnh', ++n, total);
+            submit.textContent = `Đang tải ảnh ${n}/${total}…`;
+            const ok = await upload(item);
+            if (!active()) return;
+            if (!ok) {
+              renderPreviews();
+              previewsEl.querySelector('.lf-error')?.scrollIntoView({ block: 'center' });
+              return;
             }
-            finalUrls.push(m.preview);
+            renderPreviews();
           }
+          finalUrls.push(item.url);
         }
+        submit.textContent = 'Đang lưu tin…';
+        progress.hidden = true;
+        const payload = {
+          id: isEdit ? editListing.id : undefined,
+          item_type: itemType,
+          species_id: fd.get('species_id') || null,
+          accessory_category_id: fd.get('accessory_category_id') || null,
+          title: fd.get('title'),
+          description: fd.get('description'),
+          price: fd.get('price'),
+          price_negotiable: negCheck.checked,
+          age_group: fd.get('age_group') || 'ADULT',
+          gender: fd.get('gender') || 'UNKNOWN',
+          bird_traits: fd.get('bird_traits') || '',
+          stock_qty: fd.get('stock_qty') || 1,
+          province: fd.get('province') || 'Hà Nội',
+          district: fd.get('district') || '',
+          ward: fd.get('ward') || '',
+          contact_phone: fd.get('contact_phone') || '',
+          contact_zalo: fd.get('contact_zalo') || '',
+          video_url: fd.get('video_url') || '',
+          images: finalUrls
+        };
+        if (isAdmin) {
+          payload.seller_type = fd.get('seller_type') || 'SHOP';
+          payload.status = fd.get('status') || 'APPROVED';
+          payload.is_pinned = Boolean(form.querySelector('[name="is_pinned"]')?.checked);
+          payload.admin_note = String(fd.get('admin_note') || '').trim();
+        }
+        const res = await S.saveListing(payload);
+        if (res.ok && active()) clearDraft();
+        if (!active()) return;
+        if (!res.ok) return showToast(res.message || 'Không lưu được tin đăng.', 'error');
+        showToast(isEdit ? 'Đã cập nhật tin đăng!' : (res.data?.status === 'APPROVED' ? 'Đã đăng tin thành công!' : 'Đã gửi tin — đang chờ Admin duyệt!'), 'success');
+        if (typeof onDone === 'function') onDone(res.data);
+        else location.hash = res.data?.status === 'APPROVED' ? `#/tin/${res.data.id}` : '#/ho-so';
+      } catch {
+        if (active()) showToast('Không thể lưu tin. Kiểm tra kết nối rồi thử lại.', 'error');
+      } finally {
+        form.inert = false;
+        submit.textContent = original;
+        setBusy(false);
       }
-
-      const payload = {
-        id: isEdit ? editListing.id : undefined,
-        item_type: itemType,
-        species_id: fd.get('species_id') || null,
-        accessory_category_id: fd.get('accessory_category_id') || null,
-        title: fd.get('title'),
-        description: fd.get('description'),
-        price: fd.get('price'),
-        price_negotiable: negCheck.checked,
-        age_group: fd.get('age_group') || 'ADULT',
-        gender: fd.get('gender') || 'UNKNOWN',
-        bird_traits: fd.get('bird_traits') || '',
-        stock_qty: fd.get('stock_qty') || 1,
-        province: fd.get('province') || 'Hà Nội',
-        district: fd.get('district') || '',
-        ward: fd.get('ward') || '',
-        contact_phone: fd.get('contact_phone') || '',
-        contact_zalo: fd.get('contact_zalo') || '',
-        video_url: fd.get('video_url') || '',
-        images: finalUrls
-      };
-      if (isAdmin) {
-        payload.seller_type = fd.get('seller_type') || 'SHOP';
-        payload.status = fd.get('status') || 'APPROVED';
-        payload.is_pinned = Boolean(form.querySelector('[name="is_pinned"]')?.checked);
-        payload.admin_note = String(fd.get('admin_note') || '').trim();
-      }
-
-      const res = await S.saveListing(payload);
-      btn.disabled = false;
-      btn.textContent = origTxt;
-      if (!res.ok) return showToast(res.message || 'Không lưu được tin đăng.', 'error');
-      showToast(isEdit ? 'Đã cập nhật tin đăng!' : (res.data?.status === 'APPROVED' ? 'Đã đăng tin thành công!' : 'Đã gửi tin — đang chờ Admin duyệt!'), 'success');
-      if (typeof onDone === 'function') onDone(res.data);
-      else location.hash = res.data?.status === 'APPROVED' ? `#/tin/${res.data.id}` : '#/ho-so';
     });
   }
 

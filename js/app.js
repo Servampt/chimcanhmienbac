@@ -254,6 +254,7 @@
     ].join('');
 
     const curPath = getRoute().path;
+    document.body.classList.toggle('is-authoring', curPath === '/dang-tin' || curPath.startsWith('/sua-tin/') || curPath === '/admin');
     window.CCMB_Compare.refresh();
     const c = st.settings.contact;
     const call = document.getElementById('nav-call');
@@ -530,7 +531,7 @@
     if (adminLoadPromise) return adminLoadPromise;
     adminLoadPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'js/features/admin-panel.js?v=20261228-ccmb16';
+      s.src = 'js/features/admin-panel.js?v=20261228-ccmb17';
       s.onload = () => resolve(window.CCMBAdmin);
       s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
       document.head.appendChild(s);
@@ -556,6 +557,7 @@
 
   function render() {
     const { path, params } = getRoute();
+    window.CCMBListing.dispose?.();
     if (path !== '/') unmountHome();
     if (!pendingAnchor && path === '/' && params.get('species')) {
       feed.accessory_category_id = '';
@@ -578,14 +580,14 @@
     if (path === '/phu-kien') return renderAccessories();
     if (path === '/kinh-nghiem') return renderCareGuides();
     if (path.startsWith('/tin/')) return renderDetail(path.replace('/tin/', ''));
-    if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal, editListing: S.consumeCloneDraft() });
+    if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, renderCard: ui.renderCard, showToast, openModal, closeModal, openAuthModal, editListing: S.consumeCloneDraft() });
     if (path.startsWith('/sua-tin/')) {
       const id = path.replace('/sua-tin/', '');
       const st = S.getState();
       const allowed = st.user.role === 'ADMIN' ? st.adminListings : st.myListings;
       const target = allowed.find((x) => x.id === id && (st.user.role === 'ADMIN' || x.user_id === st.user.id));
       if (!target) return renderGate('Tin không tồn tại hoặc bạn không có quyền chỉnh sửa.');
-      return window.CCMBListing.renderForm({ appEl, S, showToast, openModal, closeModal, openAuthModal, editListing: target });
+      return window.CCMBListing.renderForm({ appEl, S, renderCard: ui.renderCard, showToast, openModal, closeModal, openAuthModal, editListing: target });
     }
     if (path === '/yeu-thich') return renderFavoritesView();
     if (path === '/thong-bao') return renderNotificationsView();

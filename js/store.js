@@ -39,11 +39,11 @@
     return new Promise((resolve, reject) => {
       canvas.toBlob((blob) => {
         if (blob && blob.type === 'image/webp') {
-          return resolve({ blob, ext: 'webp', preview: canvas.toDataURL('image/webp', 0.65) });
+          return resolve({ blob, ext: 'webp' });
         }
         canvas.toBlob((jBlob) => {
           if (!jBlob) return reject(new Error('Không nén được ảnh.'));
-          resolve({ blob: jBlob, ext: 'jpg', preview: canvas.toDataURL('image/jpeg', 0.65) });
+          resolve({ blob: jBlob, ext: 'jpg' });
         }, 'image/jpeg', quality);
       }, 'image/webp', quality);
     });
@@ -449,34 +449,65 @@
     return { ok: true };
   }
 
-  // ---------- Storage Upload (compressed JPEG & Video) ----------
-  async function uploadListingImage(blob, ext = 'jpg') {
-    if (!sb || !state.user?.id) return { ok: false, message: 'Chưa đăng nhập hoặc chưa nối Supabase.' };
-    const path = `${state.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const { error } = await sb.storage.from('listings').upload(path, blob, {
-      contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}`,
-      upsert: false
-    });
-    if (error) return { ok: false, message: error.message };
-    const { data } = sb.storage.from('listings').getPublicUrl(path);
-    return { ok: true, url: data?.publicUrl || '' };
+  // Storage policies use the authenticated UID as the first path component.
+  const mediaTypes = new Map([
+    ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'],
+    ['video/mp4', 'mp4'], ['video/webm', 'webm'], ['video/quicktime', 'mov']
+  ]);
+  const loginRequired = 'Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại rồi thử tải lên.';
+  const failed = message => ({ ok: false, message });
+
+  function uploadError(error) {
+    const code = Number(error?.statusCode || error?.status);
+    const text = [error?.message, error?.error, error?.code, error?.cause?.message].join(' ');
+    if (code === 401 || /jwt|session|expired/i.test(text)) return loginRequired;
+    if (code === 413 || /too large|size limit|maximum allowed size|payload|entitytoolarge/i.test(text))
+      return 'Tệp quá lớn. Hãy nén tệp hoặc kiểm tra giới hạn dung lượng Storage.';
+    if (code === 415 || /mime|unsupported|file type|invalid format/i.test(text))
+      return 'Định dạng chưa được hỗ trợ. Dùng JPG, PNG, WebP hoặc MP4, WebM, MOV.';
+    if (/bucket.*(not found|does not exist)|nosuchbucket/i.test(text))
+      return 'Chưa có bucket listings. Nhờ Admin chạy migration_storage_rls_fix.sql.';
+    if (code === 403 || /row.level security|permission denied|forbidden|accessdenied|42501/i.test(text))
+      return 'Storage từ chối tải lên. Hãy đăng nhập lại hoặc nhờ Admin kiểm tra quyền và chạy migration_storage_rls_fix.sql.';
+    if (/network|fetch|timeout|load failed|offline|connection/i.test(text) || code >= 500)
+      return 'Không kết nối được Storage. Kiểm tra mạng rồi thử lại.';
+    return 'Chưa tải được tệp. Vui lòng thử lại hoặc liên hệ quản trị viên.';
   }
 
-  async function uploadListingVideo(file) {
-    if (!sb || !state.user?.id) return { ok: false, message: 'Chưa đăng nhập hoặc chưa nối Supabase.' };
-    if (!file || file.size > 45 * 1024 * 1024) {
-      return { ok: false, message: 'Video vượt quá 45MB. Hãy nén nhẹ hoặc dán link YouTube/TikTok.' };
+  async function uploadMedia(file, kind) {
+    const uid = state.user?.id;
+    if (!sb || !uid || !state.authReady) return failed(loginRequired);
+    if (kind === 'feedback' && state.user.role !== 'ADMIN') return failed('Chỉ Admin được tải ảnh feedback.');
+    if (!file?.size) return failed('Tệp trống hoặc không đọc được. Hãy chọn lại tệp.');
+    if (file.size > 45 * 1024 * 1024) return failed('Tệp vượt quá 45 MB. Hãy nén tệp hoặc dán link YouTube/TikTok.');
+    const video = kind === 'video';
+    const suffix = file.name?.split('.').pop()?.toLowerCase();
+    const mime = file.type?.toLowerCase() || [...mediaTypes].find(([,ext]) => ext === suffix)?.[0];
+    const ext = mediaTypes.get(mime);
+    if (!ext || video !== mime.startsWith('video/')) return failed(video ? 'Chọn video MP4, WebM hoặc MOV.' : 'Chọn ảnh JPG, PNG hoặc WebP.');
+    try {
+      // The SDK refreshes the session if needed; verify the user at Auth, not from localStorage.
+      const { data, error } = await sb.auth.getUser();
+      if (error) return failed(/fetch|network|timeout|load failed/i.test(error.message) ? uploadError(error) : loginRequired);
+      if (data?.user?.id !== uid || state.user?.id !== uid || state.user.is_banned) return failed(loginRequired);
+      const folder = kind === 'feedback' ? 'feedbacks' : `${uid}/${video ? 'videos' : 'images'}`;
+      const key = Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16)).join('-');
+      const path = `${folder}/${Date.now()}-${key}.${ext}`;
+      const bucket = sb.storage.from('listings');
+      const result = await bucket.upload(path, file, { contentType: mime, upsert: false });
+      if (result.error) return failed(uploadError(result.error));
+      if (state.user?.id !== uid) return failed(loginRequired);
+      const url = bucket.getPublicUrl(path).data?.publicUrl;
+      return url ? { ok: true, url } : failed('Không lấy được đường dẫn tệp vừa tải.');
+    } catch (error) {
+      return failed(uploadError(error));
     }
-    const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-    const path = `${state.user.id}/videos/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-    const { error } = await sb.storage.from('listings').upload(path, file, {
-      contentType: file.type || 'video/mp4',
-      upsert: false
-    });
-    if (error) return { ok: false, message: error.message };
-    const { data } = sb.storage.from('listings').getPublicUrl(path);
-    return { ok: true, url: data?.publicUrl || '' };
   }
+
+  const uploadListingImage = blob => uploadMedia(blob, 'image');
+  const uploadListingVideo = file => uploadMedia(file, 'video');
+  const uploadFeedbackImage = blob => uploadMedia(blob, 'feedback');
+
 
   // ---------- Listings ----------
   async function saveListing(payload) {
@@ -563,18 +594,6 @@
     } catch (err) {
       console.warn('Lỗi dọn file Storage:', err);
     }
-  }
-
-  async function uploadFeedbackImage(blob, ext = 'jpg') {
-    if (!sb || !state.user?.id) return { ok: false, message: 'Chưa đăng nhập hoặc chưa nối Supabase.' };
-    const path = `feedbacks/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const { error } = await sb.storage.from('listings').upload(path, blob, {
-      contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}`,
-      upsert: false
-    });
-    if (error) return { ok: false, message: error.message };
-    const { data } = sb.storage.from('listings').getPublicUrl(path);
-    return { ok: true, url: data?.publicUrl || '' };
   }
 
   async function saveFeedback(item) {

@@ -1444,3 +1444,51 @@ body.has-compare .site-footer { padding-bottom:calc(var(--dock) + 70px); }
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:0s !important; scroll-behavior:auto !important; }
 }
 }
+
+@layer views {
+  /* The authoring surface keeps the storefront's floating controls out of the editor. */
+  body.is-authoring :is(.contact-fab-root, .scroll-top-btn, #compare-bar) { display: none; }
+  #ccmb-listing-form .checkbox-row input { flex: 0 0 18px; margin: 1px 0 0; }
+  .lf-watermark { align-items: flex-start; line-height: 1.5; padding-block: 6px; }
+  .lf-watermark small, #lf-draft small { display: block; color: var(--text-muted); font-size: .78rem; font-weight: 400; }
+  #lf-dropzone { padding: 18px 8px; color: var(--primary); font-weight: 600; }
+  #lf-dropzone small { display: block; margin-top: 5px; font-size: .77rem; font-weight: 400; text-wrap: balance; }
+  #lf-dropzone small span { white-space: nowrap; }
+  #lf-video-status { flex-basis: 100%; font-size: .8rem; }
+  #lf-video-status:empty, #lf-previews:empty { display: none; }
+  .lf-error { background: var(--danger-soft); border: 1px solid #f2c8c8; color: #93262a; padding: 9px; border-radius: 9px; font-size: .78rem; overflow-wrap: anywhere; }
+  .lf-error button { display: block; min-height: 36px; text-decoration: underline; }
+  #lf-draft, #lf-progress { background: var(--primary-soft); color: var(--primary); padding: 12px; border-radius: 10px; font-size: .84rem; }
+  #lf-draft button { text-decoration: underline; }
+  #lf-progress progress { display: block; width: 100%; height: 9px; accent-color: var(--primary); margin-top: 6px; }
+  #lf-previews { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); align-items: start; }
+  .lf-photo { min-width: 0; }
+  .lf-photo .upload-remove { width: 32px; height: 32px; font-size: 1.15rem; }
+  .lf-photo .upload-thumb { background: var(--surface-alt); font-size: .78rem; text-align: center; }
+  .lf-order { display: grid; grid-template-columns: 32px 1fr 32px; margin-block: 4px; }
+  .lf-order button, .lf-traits button { cursor: pointer; background: var(--primary-soft); border: none; color: var(--primary); font-size: .75rem; min-height: 36px; padding: 2px; }
+  .lf-order button:disabled { cursor: default; color: var(--text-muted); background: var(--surface-alt); }
+  .lf-order button:first-child { border-radius: 8px 0 0 8px; }
+  .lf-order button:last-child { border-radius: 0 8px 8px 0; }
+  .lf-traits { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 3px; }
+  .lf-traits button { padding: 4px 11px; border-radius: 99px; }
+  .lf-traits [aria-pressed=true] { background: var(--primary); color: white; }
+  #lf-template { align-self: flex-start; font-size: .84rem; min-height: 36px; }
+  #lf-preview { width: 100%; }
+  .lf-card-preview { max-width: 330px; margin-inline: auto; pointer-events: none; }
+  @media (max-width: 640px) {
+    #ccmb-listing-form { padding: 14px; }
+    #ccmb-listing-form :is(.input, .textarea, .select) { font-size: 16px; min-width: 0; }
+    #ccmb-listing-form .type-option { padding: 11px 4px; font-size: .87rem; }
+    #lf-previews { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lf-order button { min-height: 40px; }
+    #lf-dropzone small { font-size: .75rem; }
+  }
+}
+@layer utilities {
+  @media (max-width: 640px) {
+    body.is-authoring .toast-container { bottom: var(--dock); width: calc(100% - 28px); }
+    body.is-authoring .toast { margin-inline: auto; padding: 10px 12px; font-size: .8rem; overflow-wrap: anywhere; pointer-events: none; }
+    body.is-authoring.no-scroll .toast-container { top: calc(8px + env(safe-area-inset-top)); bottom: auto; }
+  }
+}

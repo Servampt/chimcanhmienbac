@@ -11,7 +11,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
 - `manifest.webmanifest`: standalone, icon PNG 192/512, không cache bằng service worker.
-- Giữ `og-cover.png`, favicon SVG và Be Vietnam Pro. Cache version: `20261228-ccmb15`.
+- Giữ `og-cover.png`, favicon SVG và Be Vietnam Pro. Cache version: `20261228-ccmb17`.
 - Nạp script `defer` theo thứ tự trong HTML; không import ESM hoặc framework ở client.
 - `js/icons.js`, `js/config.js`: biểu tượng SVG, nhãn, cấu hình mặc định và danh mục dự phòng.
 - `js/supabase-client.js`: Supabase JS v2, cấu hình công khai từ meta, local hoặc API.
@@ -45,6 +45,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `migration_zalo_conversion.sql`: `shipping_policy`, `customer_feedbacks`; không ảnh thì ẩn section.
 - `migration_final_polish.sql`: `comments_locked`, rate limit, `track_listing_contact` và `contact_clicks`.
 - `migration_trigger_hardening.sql`: vá 2 trigger `protect_profile_fields`/`enforce_listing_rules` sang `security invoker` và khóa `admin_note` (không chạy lại nguyên `schema_chimcanhmienbac.sql` trên production).
+- `supabase/migration_storage_rls_fix.sql`: bucket public `listings`, ghi theo UID; `feedbacks/` chỉ ADMIN, tối đa 45 MiB.
 - Xóa tin/feedback dọn media Storage; nhân bản không dùng chung file ảnh gốc.
 - Escape dữ liệu động, không commit `.env*`, token, service role hoặc dữ liệu kiểm thử.
 
