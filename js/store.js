@@ -691,6 +691,89 @@
     }
   }
 
+  function isSafeStoragePath(p) {
+    const s = String(p || '').trim().replace(/^\/+/, '');
+    if (!s || s.includes('\\') || s.includes('\0')) return false;
+    return !s.split('/').some((seg) => !seg || seg === '.' || seg === '..');
+  }
+
+  function collectReferencedStoragePaths() {
+    const refs = new Set();
+    const add = (u) => {
+      const p = extractStoragePath(u);
+      if (p) refs.add(p);
+    };
+    for (const arr of [state.listings, state.myListings, state.adminListings]) {
+      if (!Array.isArray(arr)) continue;
+      for (const l of arr) {
+        if (Array.isArray(l.images)) l.images.forEach(add);
+        if (l.video_url) add(l.video_url);
+      }
+    }
+    for (const arr of [state.feedbacks, state.adminFeedbacks]) {
+      if (Array.isArray(arr)) arr.forEach((f) => add(f?.image_url));
+    }
+    for (const arr of [state.guides, state.adminGuides]) {
+      if (Array.isArray(arr)) arr.forEach((g) => add(g?.cover_image));
+    }
+    if (Array.isArray(state.species)) state.species.forEach((sp) => add(sp?.image_url));
+    add(state.settings?.brand?.banner_image_url);
+    return refs;
+  }
+
+  function classifyStoragePath(p) {
+    if (p.startsWith('feedbacks/')) return 'Feedback';
+    if (/\/guides\//.test(p)) return 'Ảnh cẩm nang';
+    if (/\/videos\//.test(p)) return 'Video tin';
+    if (/\/images\//.test(p)) return 'Ảnh tin';
+    return 'File cũ / khác';
+  }
+
+  async function listBucketRecursive(prefix = '', out = [], depth = 0) {
+    if (depth > 3 || out.length >= 1000) return out;
+    const { data, error } = await sb.storage.from('listings').list(prefix, { limit: 200, sortBy: { column: 'name', order: 'asc' } });
+    if (error || !Array.isArray(data)) return out;
+    for (const item of data) {
+      if (!item?.name || item.name === '.emptyFolderPlaceholder') continue;
+      const full = prefix ? `${prefix}/${item.name}` : item.name;
+      if (item.id === null || !item.metadata) {
+        await listBucketRecursive(full, out, depth + 1);
+      } else {
+        out.push({ path: full, size: Number(item.metadata?.size || 0), updated_at: item.updated_at || item.created_at || '' });
+      }
+      if (out.length >= 1000) break;
+    }
+    return out;
+  }
+
+  async function scanOrphanStorage() {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền quét Storage.' };
+    const refs = collectReferencedStoragePaths();
+    const files = await listBucketRecursive('');
+    const orphans = files
+      .filter((f) => isSafeStoragePath(f.path) && !refs.has(f.path))
+      .map((f) => ({ ...f, group: classifyStoragePath(f.path) }));
+    const totalBytes = orphans.reduce((sum, f) => sum + (Number.isFinite(f.size) ? f.size : 0), 0);
+    return { ok: true, totalScanned: files.length, totalReferenced: refs.size, orphans, totalBytes };
+  }
+
+  async function deleteOrphanStoragePaths(paths) {
+    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền xóa Storage.' };
+    const refs = collectReferencedStoragePaths();
+    const clean = [...new Set((Array.isArray(paths) ? paths : []).map((p) => String(p || '').trim()))]
+      .filter((p) => isSafeStoragePath(p) && !refs.has(p));
+    if (!clean.length) return { ok: false, message: 'Không có file mồ côi hợp lệ nào để xóa.' };
+    let deleted = 0;
+    const failed = [];
+    for (let i = 0; i < clean.length; i += 50) {
+      const batch = clean.slice(i, i + 50);
+      const { error } = await sb.storage.from('listings').remove(batch);
+      if (error) failed.push(error.message);
+      else deleted += batch.length;
+    }
+    return { ok: failed.length === 0, deleted, failed, message: failed.length ? `Đã xóa ${deleted} file, lỗi: ${failed[0]}` : `Đã xóa ${deleted} file mồ côi.` };
+  }
+
   async function bulkPatchListings(ids, patch) {
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
     const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean))];
@@ -1229,6 +1312,7 @@
     consumeCloneDraft,
     signIn, signUp, signOut, updateProfile,
     uploadListingImage, uploadListingVideo, uploadFeedbackImage, uploadGuideImage, drawPhotoWatermark, canvasToBestBlob,
+    scanOrphanStorage, deleteOrphanStoragePaths, extractStoragePath,
     saveListing, patchListing, bulkPatchListings, deleteListing, incrementView,
     fetchAdminGuides, saveGuide, deleteGuide,
     trackContactClick: (listingId, channel) => {

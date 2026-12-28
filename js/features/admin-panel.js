@@ -190,6 +190,38 @@
           </div>
         </div>
         <div class="card-panel mt-3">
+          <h3>Hiệu quả chốt đơn Zalo (số liệu thật)</h3>
+          ${(() => {
+            const hasClicks = allListings.some((l) => typeof l.contact_clicks === 'number');
+            const totalViews = allListings.reduce((sum, l) => sum + (Number(l.view_count) || 0), 0);
+            if (!hasClicks) {
+              return `<p class="text-muted mt-1 mb-0">Tổng lượt xem hiện tại: <strong class="tabular">${totalViews.toLocaleString('vi-VN')}</strong>. Chưa có dữ liệu <code>contact_clicks</code> (chạy <code>supabase/migration_final_polish.sql</code> để bắt đầu đo lượt bấm Zalo/Gọi).</p>`;
+            }
+            const totalClicks = allListings.reduce((sum, l) => sum + (Number(l.contact_clicks) || 0), 0);
+            const ctr = totalViews > 0 ? ((totalClicks / totalViews) * 100).toFixed(1) : '0.0';
+            const top = [...allListings]
+              .filter((l) => (Number(l.contact_clicks) || 0) > 0)
+              .sort((a, b) => (Number(b.contact_clicks) || 0) - (Number(a.contact_clicks) || 0))
+              .slice(0, 5);
+            return `
+              <div class="stats-grid mt-2 mb-2">
+                <div class="stat-card"><div class="stat-icon green">👁</div><div><div class="val tabular">${totalViews.toLocaleString('vi-VN')}</div><div class="lbl">Tổng lượt xem</div></div></div>
+                <div class="stat-card"><div class="stat-icon amber">💬</div><div><div class="val tabular">${totalClicks.toLocaleString('vi-VN')}</div><div class="lbl">Tổng bấm Zalo / Gọi</div></div></div>
+                <div class="stat-card"><div class="stat-icon green">📈</div><div><div class="val tabular">${ctr}%</div><div class="lbl">Tỉ lệ bấm liên hệ</div></div></div>
+              </div>
+              ${top.length ? `<div class="table-wrap"><table><thead><tr><th>Top tin quan tâm</th><th>Lượt xem</th><th>Bấm LH</th><th>Thao tác</th></tr></thead><tbody>
+                ${top.map((l) => `<tr><td><strong>${esc(l.title)}</strong><div class="text-muted" style="font-size:0.76rem;">${esc(l.code || '')} • ${esc(window.CCMB_LABELS.status[l.status] || l.status)}</div></td><td class="tabular">${Number(l.view_count) || 0}</td><td class="tabular"><strong>${Number(l.contact_clicks) || 0}</strong></td><td><a class="btn btn-sm btn-outline" href="#/tin/${esc(l.id)}">Xem</a></td></tr>`).join('')}
+              </tbody></table></div>` : `<p class="text-muted mb-0">Chưa có tin nào phát sinh lượt bấm Zalo/Gọi.</p>`}
+            `;
+          })()}
+        </div>
+        <div class="card-panel mt-3">
+          <h3>Dọn file Storage mồ côi (Xem trước an toàn)</h3>
+          <p class="text-muted mt-1 mb-2">Chỉ quét &amp; xem trước trên dữ liệu đã tải — tuyệt đối không xóa file đang dùng ở tin, feedback, cẩm nang, loài chim hay banner.</p>
+          <button type="button" class="btn btn-outline btn-sm" id="adm-scan-orphan">Quét file mồ côi (dry-run)</button>
+          <div id="adm-orphan-result" class="mt-2"></div>
+        </div>
+        <div class="card-panel mt-3">
           <h3>Sao lưu dữ liệu</h3>
           <p class="text-muted mt-1 mb-2">
             Tải bản sao dữ liệu hiện có về máy (chỉ Admin). File CSV đã kèm UTF-8 BOM để mở tiếng Việt chuẩn trên Excel.
@@ -212,6 +244,55 @@
         activeTab = 'listings';
         rerender();
       }));
+      document.getElementById('adm-scan-orphan')?.addEventListener('click', async (ev) => {
+        if (S.getState().user?.role !== 'ADMIN') return;
+        const btn = ev.currentTarget;
+        const box = document.getElementById('adm-orphan-result');
+        btn.disabled = true;
+        btn.textContent = 'Đang quét…';
+        try {
+          const res = await S.scanOrphanStorage?.();
+          if (!res?.ok) {
+            box.innerHTML = `<p class="text-muted">${esc(res?.message || 'Không quét được Storage.')}</p>`;
+            return;
+          }
+          if (!res.orphans.length) {
+            box.innerHTML = `<p class="text-muted" style="margin:0;">Đã quét <strong>${res.totalScanned}</strong> file (${res.totalReferenced} đường dẫn đang tham chiếu) — không phát hiện file mồ côi nào.</p>`;
+            return;
+          }
+          const mb = (res.totalBytes / (1024 * 1024)).toFixed(2);
+          box.innerHTML = `
+            <p class="text-muted mb-2">Tìm thấy <strong>${res.orphans.length}</strong> file mồ côi (~${mb} MB) trên tổng ${res.totalScanned} file.</p>
+            <div class="table-wrap mb-2" style="max-height:260px;overflow-y:auto;">
+              <table><thead><tr><th><input type="checkbox" id="orph-all" /></th><th>Nhóm</th><th>Đường dẫn</th><th>Kích thước</th></tr></thead><tbody>
+                ${res.orphans.map((f) => `<tr><td><input type="checkbox" data-orph="${esc(f.path)}" /></td><td>${esc(f.group)}</td><td style="font-size:0.76rem;overflow-wrap:anywhere;">${esc(f.path)}</td><td class="tabular">${f.size ? `${(f.size / 1024).toFixed(0)} KB` : '—'}</td></tr>`).join('')}
+              </tbody></table>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" id="orph-del-btn">Xóa các file đã chọn</button>
+          `;
+          box.querySelector('#orph-all')?.addEventListener('change', (e) => {
+            box.querySelectorAll('[data-orph]').forEach((cb) => { cb.checked = e.target.checked; });
+          });
+          box.querySelector('#orph-del-btn')?.addEventListener('click', () => {
+            const paths = [...box.querySelectorAll('[data-orph]:checked')].map((cb) => cb.dataset.orph);
+            if (!paths.length) return showToast('Chưa chọn file nào để xóa.', 'error');
+            openConfirmModal({
+              title: `Xóa ${paths.length} file Storage mồ côi?`,
+              message: 'Các file này sẽ bị xóa vĩnh viễn khỏi bucket listings. Hành động không thể hoàn tác.',
+              confirmLabel: 'Xóa vĩnh viễn',
+              danger: true,
+              onConfirm: async () => {
+                const delRes = await S.deleteOrphanStoragePaths(paths);
+                showToast(delRes.message, delRes.ok ? 'success' : 'error');
+                box.innerHTML = `<p class="text-muted">${esc(delRes.message)} — bấm Quét lại để kiểm chứng.</p>`;
+              }
+            });
+          });
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Quét file mồ côi (dry-run)';
+        }
+      });
       document.getElementById('adm-export-json')?.addEventListener('click', () => {
         if (S.getState().user?.role !== 'ADMIN') return;
         const cur = S.getState();
