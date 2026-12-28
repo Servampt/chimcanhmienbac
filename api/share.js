@@ -26,6 +26,29 @@ function queryText(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+const GUIDE_OG_SLUGS = new Set([
+  'cham-chao-mao-mua-lanh-mien-bac',
+  'kinh-nghiem-chon-chao-mao-moc-do',
+  'phan-biet-cu-gay-trong-mai-va-chon-giong',
+  'che-do-cam-va-vao-lua-cho-chim-canh',
+  'quy-trinh-nhan-chim-gui-xe-khach-an-toan',
+  'goi-y-loai-chim-de-nuoi-cho-nguoi-moi'
+]);
+
+function isSvgUrl(u) {
+  if (!u) return false;
+  try { return /\.svg$/i.test(new URL(u, origin).pathname); } catch { return /\.svg(\?|#|$)/i.test(u); }
+}
+
+function resolveGuideOgImage(guide, fallbackImage) {
+  const custom = publicUrl(guide?.cover_image);
+  if (custom && !isSvgUrl(custom)) return custom;
+  if (guide?.slug && GUIDE_OG_SLUGS.has(guide.slug)) {
+    return `${origin}/assets/guides/og/${guide.slug}.png`;
+  }
+  return fallbackImage;
+}
+
 function firstImage(row) {
   if (!Array.isArray(row?.images)) return '';
   for (const image of row.images) {
@@ -129,8 +152,8 @@ export default async function handler(req, res) {
   } else if (guide) {
     ogTitle = `${guide.title} — chimcanhmienbac`;
     ogDesc = queryText(guide.summary) || `Cẩm nang nuôi chim • ${guide.title}`;
-    const image = publicUrl(guide.cover_image);
-    ogImage = image || fallbackImage;
+    const image = resolveGuideOgImage(guide, fallbackImage);
+    ogImage = image;
     targetPath = `/#/cam-nang/${guide.slug}`;
     shareUrl = `${origin}/share?guide=${guide.slug}`;
     ctaLabel = 'Đọc bài viết';
@@ -138,7 +161,7 @@ export default async function handler(req, res) {
       '@context': 'https://schema.org', '@type': 'Article',
       url: shareUrl, mainEntityOfPage: shareUrl, inLanguage: 'vi-VN',
       headline: guide.title, description: ogDesc, articleSection: guide.category || undefined,
-      image: image ? [image] : undefined,
+      image: [image],
       datePublished: dateIso(guide.created_at), dateModified: dateIso(guide.updated_at),
       publisher: { '@type': 'Organization', name: 'chimcanhmienbac' }
     };

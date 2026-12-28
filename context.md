@@ -10,7 +10,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `index.html`: khung tĩnh, metadata, JSON-LD `PetStore`/`LocalBusiness`, header/footer, modal, lightbox zoom `2.5x`, bottom nav.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`, `content-visibility: auto`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261228-ccmb20`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261229-ccmb21`.
 - `js/util.js`: sanitize URL/ảnh/video, tính giảm giá `original_price` (`-X%`).
 - `js/icons.js`, `js/config.js`, `js/supabase-client.js`, `js/store.js`: icons, cấu hình, Supabase JS v2, state/Auth/CRUD/Storage/cleanup/guides/bulk.
 - `js/app.js`: hash router, `startViewTransition`, prefetch route công khai (`#/clip`, `#/cam-nang`), lightbox zoom/pan, guard, tìm kiếm IME.

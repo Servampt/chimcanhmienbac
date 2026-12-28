@@ -125,6 +125,13 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
       : [];
     const shareUrl = `${location.origin}/share?guide=${encodeURIComponent(guide.slug)}`;
     const c = st.settings.contact || {};
+    const allGuides = Array.isArray(st.guides) ? st.guides : [];
+    const sameMatch = allGuides.filter((g) => g.slug !== guide.slug && (
+      (guide.category && g.category === guide.category) ||
+      (guide.related_species_id && g.related_species_id === guide.related_species_id)
+    ));
+    const otherGuides = allGuides.filter((g) => g.slug !== guide.slug && !sameMatch.some((m) => m.slug === g.slug));
+    const relatedGuides = [...sameMatch, ...otherGuides].slice(0, 3);
 
     appEl.innerHTML = `<section class="section fade-in"><div class="container guide-article-wrap">
       <div class="guide-crumb">
@@ -154,6 +161,23 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
       ${related.length ? `<section class="mt-4">
         <div class="section-head"><div><h2>Chim &amp; Phụ kiện liên quan đang bán</h2><p>Gợi ý thực tế từ chợ chimcanhmienbac</p></div></div>
         <div class="listing-grid">${related.map((l) => renderCard(l, 'grid')).join('')}</div>
+      </section>` : ''}
+      ${relatedGuides.length ? `<section class="mt-4 guide-related-sec">
+        <div class="section-head"><div><h2>Bài viết liên quan</h2><p>Đọc tiếp kinh nghiệm chăm &amp; chọn chim Miền Bắc</p></div><a href="#/cam-nang" class="btn btn-outline btn-sm">Xem tất cả</a></div>
+        <div class="guides-grid">
+          ${relatedGuides.map((g) => {
+            const gCover = resolveCover(g, st);
+            const gRead = readingLabel(g.content);
+            return `<a class="guide-mag-card" href="#/cam-nang/${encodeURIComponent(g.slug)}">
+              <div class="guide-mag-img"><img src="${esc(gCover)}" alt="${esc(g.title)}" decoding="async" /></div>
+              <div class="guide-mag-body">
+                <div class="guide-meta">${g.category ? `<span class="badge badge-shop">${esc(g.category)}</span>` : ''}<small class="text-muted">${esc(gRead)}</small></div>
+                <h3>${esc(g.title)}</h3>
+                ${g.summary ? `<p>${esc(g.summary)}</p>` : ''}
+              </div>
+            </a>`;
+          }).join('')}
+        </div>
       </section>` : ''}
     </div></section>`;
 
