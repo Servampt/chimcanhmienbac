@@ -22,7 +22,7 @@ window.CCMB_Home = function (ui) {
     const commitments = [['shieldCheck','Nguồn gốc hợp pháp'], ['video','Video chim thực tế'], ['truck','Gửi xe toàn miền Bắc'], ['message','Tư vấn trực tiếp']];
     return `<section class="atelier" aria-label="Chim cảnh Miền Bắc">
       <div class="atelier-story">
-        <img src="${esc(image)}" class="atelier-art" alt="" fetchpriority="high" decoding="async">
+        <img src="${esc(image)}" class="atelier-art" width="640" height="400" alt="" fetchpriority="high" decoding="async">
         <div class="atelier-copy">
           <span class="eyebrow">${ic('leaf',16)} Mua bán &amp; giao lưu</span>
           <h1>${title}</h1>

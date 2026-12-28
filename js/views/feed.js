@@ -1,5 +1,5 @@
 // Home feed: the drawer edits a private draft until the visitor applies it.
-window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, showToast, copyText,
+window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, openMatcher, showToast, copyText,
   renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker }) {
   const PAGE_SIZE = 20;
   const defaults = {
@@ -177,6 +177,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
       <p>${hasListings ? 'Thử đổi khu vực, bỏ bớt điều kiện hoặc nhờ tìm theo yêu cầu.' : 'Bạn có thể đặt tìm chim theo yêu cầu hoặc đăng tin đầu tiên.'}</p>
       <div class="flex-gap">
         ${active(feed).length ? '<button type="button" class="btn btn-outline" id="empty-clear-filter">Xóa bộ lọc</button>' : ''}
+        ${openMatcher ? `<button type="button" class="btn btn-primary" id="empty-matcher-btn">${ic('sparkles', 16)} Trợ lý chọn chim</button>` : ''}
         <button type="button" class="btn btn-zalo" id="empty-find-zalo-btn">${ic('zalo', 17)} Nhắn ${esc(st.settings.contact?.contact_name || 'Ms Phượng')} tìm giúp</button>
         <a href="#/dang-tin" class="btn btn-outline">${ic('plus', 15)} Đăng tin ngay</a>
       </div></div>`;
@@ -195,6 +196,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     if (!list.length) {
       wrap.innerHTML = empty(st);
       byId('empty-find-zalo-btn').onclick = () => byId('bird-finder-section')?.scrollIntoView({ block: 'center' });
+      byId('empty-matcher-btn')?.addEventListener('click', () => openMatcher?.());
       return;
     }
     wrap.innerHTML = `<div class="${cls}"></div><div class="mf-more"><button type="button" class="btn btn-outline" id="feed-load-more-btn"></button></div>`;

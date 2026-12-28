@@ -153,7 +153,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         </div>
       </div>
       <div class="dt-contact">
-        <a href="${esc(zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo btn-lg" id="dt-zalo-btn">${ic('zalo', 22)} Nhắn Zalo ${esc(contact_name)}</a>
+        <a href="${esc(zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo btn-lg dt-zalo-primary" id="dt-zalo-btn">${ic('zalo', 22)} Chốt Zalo ${esc(contact_name)}</a>
         <div class="dt-call-row">
           <a href="tel:${esc(hotline)}" class="btn btn-primary tabular" id="dt-call-btn">${ic('phone', 17)} Gọi ${esc(hotline)}</a>
           <button type="button" class="btn btn-outline" id="dt-copy-phone">${ic('copy', 15)} Copy số</button>

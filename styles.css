@@ -1726,3 +1726,71 @@ body.has-compare .site-footer { padding-bottom:calc(var(--dock) + 70px); }
     .dt-tools { flex-wrap: wrap; }
   }
 }
+
+/* V4 Polish — Light Atelier Editorial Refinement */
+@layer views {
+  .atelier-story {
+    background: linear-gradient(135deg, #fbf7ec 0%, #f3eee0 100%);
+    box-shadow: inset 0 0 0 1px #e4dcc8, 0 8px 24px rgba(22, 71, 51, 0.05);
+  }
+  .atelier h1 { letter-spacing: -0.045em; line-height: 1.16; }
+  .concierge {
+    box-shadow: inset 0 0 0 1px rgba(232, 179, 57, 0.22), 0 10px 28px rgba(17, 62, 45, 0.14);
+  }
+  .commitments {
+    background: rgba(255, 255, 255, 0.55);
+    border-radius: 14px;
+    margin-top: 12px;
+    padding-block: 14px;
+    border: 1px solid #e7e3d6;
+  }
+  .discover :is(a, button) {
+    background: linear-gradient(180deg, #ffffff 0%, #fcfbf7 100%);
+    border-color: #e4e0d3;
+    box-shadow: 0 2px 8px rgba(20, 32, 24, 0.04);
+  }
+  @media (hover: hover) {
+    .discover :is(a, button):hover {
+      border-color: #c98a12;
+      box-shadow: 0 8px 20px rgba(22, 71, 51, 0.08);
+    }
+  }
+  .lcard {
+    border: 1px solid #e5e1d4;
+    background: #ffffff;
+    box-shadow: 0 2px 8px rgba(20, 32, 24, 0.04);
+    transition: transform .18s var(--ease), box-shadow .22s var(--ease), border-color .18s var(--ease);
+  }
+  @media (hover: hover) {
+    .lcard:hover {
+      border-color: #b7c8bc;
+      box-shadow: 0 10px 26px rgba(22, 71, 51, 0.09);
+      transform: translateY(-2px);
+    }
+  }
+  .lcard-media { background: #efeee7; }
+  .stock-flag.featured {
+    background: linear-gradient(135deg, #f3d277 0%, #e5b742 100%);
+    color: #3d2804;
+    box-shadow: 0 2px 6px rgba(157, 106, 18, 0.22);
+  }
+  .dt-summary {
+    border-color: #e2ddd0;
+    box-shadow: 0 6px 24px rgba(20, 32, 24, 0.06);
+  }
+  .dt-zalo-primary {
+    box-shadow: 0 6px 18px rgba(0, 104, 255, 0.22);
+  }
+  .dt-gallery .gallery-main {
+    aspect-ratio: 4 / 3;
+    background: #efeee7;
+  }
+  .guide-article {
+    border-color: #e3dfd2;
+    box-shadow: 0 6px 22px rgba(20, 32, 24, 0.05);
+  }
+  .about-lead, .about-routes, .about-qr {
+    border-color: #e3dfd2;
+    box-shadow: 0 4px 16px rgba(20, 32, 24, 0.04);
+  }
+}
