@@ -1,8 +1,35 @@
 // Secondary routes share the shell, not its global state.
-window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFeedback, esc, ic, renderSetupNotice, renderCard, bindCardActions, openConfirmModal, openAuthModal, showToast, render }) {
+window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildInquiryMessage, copyText, renderFeedback, bindFeedback, esc, ic, renderSetupNotice, renderCard, bindCardActions, openConfirmModal, openAuthModal, showToast, render }) {
   const { getContactLinks } = window.CCMBSocial;
+  const { zaloUrl } = window.CCMBUtil;
   let accessoryId = '';
   let profileTab = 'my_listings';
+
+  function renderNotFound(kind = 'page') {
+    const { contact } = S.getState().settings;
+    const listing = kind === 'listing';
+    mobileBuyBar?.replaceChildren();
+    appEl.innerHTML = `<section class="section fade-in not-found" aria-labelledby="not-found-title">
+      <div class="container">
+        <div class="about-lead two-col">
+          <div>
+            <span class="eyebrow">${ic('bird', 20)} 404 · Lạc đường rồi</span>
+            <h1 id="not-found-title">${listing ? 'Không tìm thấy tin đăng' : 'Không tìm thấy trang'}</h1>
+            <p>${listing ? 'Tin này có thể đã được gỡ hoặc mã tin chưa đúng. Bạn có thể tìm một tin tương tự hoặc nhờ shop kiểm tra lại.' : 'Đường dẫn này không còn hoạt động. Mời bạn ghé chợ chim hoặc để trợ lý gợi ý theo sở thích của bạn.'}</p>
+            <div class="flex-gap">
+              <a class="btn btn-primary" href="#/?type=BIRD&amp;inStock=1">Xem chim đang bán ${ic('arrowRight', 16)}</a>
+              <button class="btn btn-outline" type="button" id="not-found-matcher">${ic('sparkles', 17)} Trợ lý chọn chim</button>
+              <a class="btn btn-secondary" href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo', 18)} Nhắn ${esc(contact.contact_name)}</a>
+            </div>
+          </div>
+          <img class="not-found-art" src="assets/atelier.webp" width="640" height="400" alt="" style="height:auto" decoding="async">
+        </div>
+      </div>
+    </section>`;
+    appEl.querySelector('#not-found-matcher').addEventListener('click', openMatcher);
+  }
+  window.renderNotFound = renderNotFound;
+
   // ---------- View 2: Accessories Page ----------
   function renderAccessories() {
     const st = S.getState();
@@ -194,11 +221,56 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
           </div>
           <div class="card-panel mt-3" style="text-align:center;">
             <p class="text-muted" style="margin:0 0 10px;">Cần tư vấn cám, lồng hoặc cách chăm riêng cho chú chim bạn đang nuôi?</p>
-            <a href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn Zalo ${esc(contact.contact_name)}: ${esc(contact.hotline)}</a>
+            <a href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn Zalo ${esc(contact.contact_name)}: ${esc(contact.hotline)}</a>
           </div>
         </div>
       </section>
     `;
+  }
+
+  // Keep former province names available as pickup areas, not guaranteed services.
+  const provinces = ['Bắc Ninh', 'Cao Bằng', 'Điện Biên', 'Hà Nội', 'Hải Phòng', 'Hưng Yên', 'Lai Châu',
+    'Lạng Sơn', 'Lào Cai', 'Ninh Bình', 'Phú Thọ', 'Quảng Ninh', 'Sơn La', 'Thái Nguyên', 'Tuyên Quang'];
+  const pickupAreas = ['Bắc Giang', 'Bắc Kạn', 'Hà Giang', 'Hà Nam', 'Hải Dương', 'Hòa Bình', 'Nam Định',
+    'Thái Bình', 'Thanh Hóa', 'Vĩnh Phúc', 'Yên Bái'];
+  function shippingTip(place) {
+    if (place === 'Hà Nội') return 'Hẹn trước điểm nhận trực tiếp. Mang áo lồng thoáng, giữ lồng thẳng và tránh để chim chờ ngoài nắng.';
+    if (['Hải Phòng', 'Quảng Ninh', 'Nam Định', 'Thái Bình', 'Thanh Hóa'].includes(place)) {
+      return 'Nếu nhận gần biển, hẹn điểm có mái che, tránh gió lùa. Giữ áo lồng khô thoáng và kiểm tra cóng nước khi nhận.';
+    }
+    if (['Cao Bằng', 'Điện Biên', 'Lai Châu', 'Lạng Sơn', 'Lào Cai', 'Sơn La', 'Tuyên Quang', 'Bắc Kạn', 'Hà Giang', 'Hòa Bình', 'Yên Bái'].includes(place)) {
+      return 'Nếu xe đi đường đèo, nhờ shop cố định cầu đậu, cóng nước và chốt cửa lồng. Hỏi trước điểm đón để hạn chế chuyển xe.';
+    }
+    return 'Thống nhất điểm nhận và xin số nhà xe trước khi đi. Nhờ shop chốt cửa lồng, chuẩn bị nước, cám và giữ lồng thông thoáng.';
+  }
+
+  function bindShipping(id, contact, selected) {
+    const select = appEl.querySelector('#shipping-province');
+    const note = appEl.querySelector('#shipping-tip');
+    const link = appEl.querySelector('#shipping-zalo');
+    const label = link.querySelector('span');
+    const update = () => {
+      const place = select.value;
+      note.textContent = place ? shippingTip(place) : 'Chọn nơi nhận để xem lưu ý đóng lồng và đón chim.';
+      label.textContent = place ? `Hỏi chuyến xe về ${place} qua Zalo` : `Nhắn Zalo ${contact.contact_name}`;
+    };
+    if (selected) select.value = selected;
+    update();
+    select.addEventListener('change', update);
+    link.addEventListener('click', () => {
+      // Never echo an arbitrary hash value or a private listing in a message.
+      const l = id && S.getState().listings.find(row => row.id === id && ['APPROVED', 'RESERVED', 'SOLD'].includes(row.status));
+      const intro = l ? buildInquiryMessage(l) : `Chào ${contact.contact_name},`;
+      const destination = select.value ? ` về ${select.value}` : '';
+      copyText(`${intro}\nChị cho mình hỏi chuyến xe${destination}, điểm nhận, giờ chạy và cước thực tế với ạ.`, 'Đã chép sẵn câu hỏi — dán gửi Zalo nhé');
+      if (l) {
+        try { S.trackContactClick?.(l.id, 'zalo')?.catch?.(() => {}); } catch { /* Optional analytics. */ }
+      }
+    });
+    // The router resets scroll after rendering. Ignore stale frames on rapid navigation.
+    if (id && !selected) requestAnimationFrame(() => {
+      if (select.isConnected) select.closest('.about-routes').scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
   }
 
   function renderAbout() {
@@ -209,8 +281,9 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
       ['Đóng lồng', 'Chuẩn bị lồng thoáng, nước và thức ăn phù hợp trước khi bàn giao cho nhà xe.'],
       ['Nhận chim', 'Kiểm tra ngay khi nhận. Quay clip và liên hệ shop nếu cần hỗ trợ.']
     ];
-    const stops = ['Hải Phòng', 'Quảng Ninh', 'Bắc Ninh', 'Bắc Giang', 'Hải Dương', 'Hưng Yên',
-      'Nam Định', 'Ninh Bình', 'Thanh Hóa', 'Thái Nguyên', 'Vĩnh Phúc', 'Phú Thọ'];
+    const id = new URLSearchParams(location.hash.split('?')[1]).get('tin');
+    const selected = appEl.querySelector('#shipping-province')?.value;
+    const options = areas => areas.map(area => `<option value="${esc(area)}">${esc(area)}</option>`).join('');
     appEl.innerHTML = `<div class="container about-page">
       <section class="about-lead"><span class="eyebrow">${ic('leaf',16)} chimcanhmienbac</span>
         <h1>Chọn chim tại Hà Nội,<br>nhận gần nhà bạn.</h1>
@@ -219,21 +292,36 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
       </section>
       <h2>Từ lúc chọn đến khi nhận chim</h2>
       <ol class="about-steps">${steps.map(([title, text], i) => `<li><small>0${i+1}</small><h3>${title}</h3>${text}</li>`).join('')}</ol>
-      <section class="about-routes"><div><span class="eyebrow">${ic('truck',18)} Gửi xe khách</span>
-        <h2>Tuyến đi từ Hà Nội</h2><p>Thời gian &amp; cước xe xác nhận theo chuyến thực tế qua Zalo ${esc(contact.contact_name)}.</p>
-        <a class="btn btn-zalo" href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo',17)} ${esc(contact.contact_name)} · ${esc(contact.hotline)}</a></div>
-        <table aria-label="Tuyến xe khách tham khảo từ Hà Nội"><tbody>${Array.from({ length:6 }, (_, i) => `<tr>${[stops[i],stops[i+6]].map(stop => `<td>${ic('arrowRight',14)} ${stop}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      <section class="about-routes" aria-labelledby="shipping-title">
+        <div>
+          <span class="eyebrow">${ic('truck',18)} Gửi xe khách</span>
+          <h2 id="shipping-title" class="mt-1 mb-2">Tuyến đi từ Hà Nội</h2>
+          <div class="field">
+            <label for="shipping-province">Tỉnh / thành nơi nhận</label>
+            <select class="select" id="shipping-province" aria-describedby="shipping-tip">
+              <option value="">Chọn nơi nhận</option>
+              <optgroup label="Tỉnh, thành miền Bắc">${options(provinces)}</optgroup>
+              <optgroup label="Khu vực nhận khác">${options(pickupAreas)}</optgroup>
+            </select>
+          </div>
+        </div>
+        <div class="shipping-info">
+          <p id="shipping-tip" role="status"></p>
+          <p class="text-muted">Cước xe và giờ chạy xác nhận theo chuyến thực tế qua Zalo ${esc(contact.contact_name)}.</p>
+          <a class="btn btn-zalo" id="shipping-zalo" href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo', 18)}<span></span></a>
+        </div>
       </section>
       ${window.CCMBQR ? `<section class="about-qr card-panel">
-        <div class="about-qr-img"><img id="shop-qr-img" src="${window.CCMBQR.toDataUrl('https://chimcanhmienbac.vercel.app/', { size: 320, fg: '#164733', bg: '#ffffff', margin: 4 })}" alt="Mã QR Shop chimcanhmienbac" /></div>
+        <div class="about-qr-img"><img id="shop-qr-img" width="170" height="170" src="${esc(window.CCMBQR.toDataUrl('https://chimcanhmienbac.vercel.app/', { size: 320, fg: '#164733', bg: '#ffffff', margin: 4 }))}" alt="Mã QR Shop chimcanhmienbac" /></div>
         <div>
           <span class="eyebrow">${ic('share', 15)} Mã QR Shop</span>
           <h2 style="margin:6px 0 8px;">Quét nhanh mở chợ chimcanhmienbac</h2>
           <p class="text-muted" style="margin:0 0 12px;">In dán lồng hoặc gửi khách quen quét bằng camera điện thoại &amp; Zalo — tạo trực tiếp trên trình duyệt, không qua API ngoài.</p>
-          <a id="shop-qr-dl" class="btn btn-primary" href="${window.CCMBQR.toDataUrl('https://chimcanhmienbac.vercel.app/', { size: 720, fg: '#164733', bg: '#ffffff', margin: 4 })}" download="qr-chimcanhmienbac.png">Tải ảnh QR (PNG)</a>
+          <a id="shop-qr-dl" class="btn btn-primary" href="${esc(window.CCMBQR.toDataUrl('https://chimcanhmienbac.vercel.app/', { size: 720, fg: '#164733', bg: '#ffffff', margin: 4 }))}" download="qr-chimcanhmienbac.png">Tải ảnh QR (PNG)</a>
         </div>
       </section>` : ''}
       ${renderFeedback()}</div>`;
+    bindShipping(id, contact, selected);
     bindFeedback();
     document.getElementById('shop-qr-dl')?.addEventListener('click', () => showToast?.('Đang tải mã QR Shop…', 'success'));
   }
@@ -253,7 +341,7 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
             </div>
             <a href="#/" class="btn btn-outline btn-sm">Khám phá thêm</a>
           </div>
-          ${available.length ? `<div class="fav-send"><a id="favorites-zalo" class="btn btn-zalo" href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Gửi danh sách quan tâm qua Zalo</a>
+          ${available.length ? `<div class="fav-send"><a id="favorites-zalo" class="btn btn-zalo" href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Gửi danh sách quan tâm qua Zalo</a>
             <small>Sao chép ${available.length} tin còn hàng. Dán vào Zalo để gửi cho ${esc(contact.contact_name)}.</small></div>` : ''}
           ${favList.length
             ? `<div class="listing-grid">${favList.map((l) => renderCard(l, 'grid')).join('')}</div>`
@@ -315,6 +403,7 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
     appEl.querySelectorAll('[data-noti-id]').forEach((el) => {
       el.addEventListener('click', async () => {
         await S.markNotificationRead(el.getAttribute('data-noti-id'));
+        if (!el.isConnected) return;
         const lnk = el.getAttribute('data-noti-link');
         if (/^#?\/[a-z0-9-]/i.test(lnk) || lnk === '#/') location.hash = lnk;
       });
@@ -397,6 +486,7 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
       btn.disabled = true;
       const fd = new FormData(e.target);
       const res = await S.submitContact(Object.fromEntries(fd.entries()));
+      if (!e.target.isConnected) return;
       btn.disabled = false;
       if (!res.ok) return showToast(res.message, 'error');
       showToast('Đã gửi tin nhắn tới Admin! Chúng tôi sẽ phản hồi sớm.', 'success');
@@ -404,5 +494,5 @@ window.CCMB_Pages = function ({ S, LBL, appEl, copyText, renderFeedback, bindFee
     });
   }
 
-  return { renderAccessories, renderAbout, renderProfile, renderCareGuides, renderFavoritesView, renderNotificationsView, renderContactPage };
+  return { renderNotFound, renderAccessories, renderAbout, renderProfile, renderCareGuides, renderFavoritesView, renderNotificationsView, renderContactPage };
 };

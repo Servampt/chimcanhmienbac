@@ -20,7 +20,7 @@
     if (!val) return '';
     if (/^https?:\/\//i.test(val)) return window.CCMBUtil.safeUrl(val);
     if (val === 'tel:' + window.CCMB_DEFAULTS.contact.hotline) return val;
-    if (/^0\d{8,10}$/.test(val.replace(/\s+/g, ''))) return `https://zalo.me/${val.replace(/\s+/g, '')}`;
+    if (val.replace(/\s+/g, '') === window.CCMB_DEFAULTS.contact.hotline) return window.CCMB_DEFAULTS.contact.zalo_url;
     return '';
   }
 
@@ -28,8 +28,8 @@
     const c = contactCfg || {};
     const name = String(c.contact_name || 'Ms Phượng').trim();
     const items = [];
-    const hotline = String(c.hotline || '').trim();
-    const zalo = safeUrl(c.zalo_url || hotline);
+    const hotline = c.hotline === window.CCMB_DEFAULTS.contact.hotline ? c.hotline : window.CCMB_DEFAULTS.contact.hotline;
+    const zalo = window.CCMBUtil.zaloUrl(c);
 
     if (zalo) items.push({ label: `Chat Zalo ${name}${hotline ? ` (${hotline})` : ''}`, href: zalo, cls: 'zalo', iconName: 'zalo', external: true });
     if (hotline) items.push({ label: `Gọi trực tiếp: ${hotline}`, href: `tel:${hotline.replace(/\s+/g, '')}`, cls: 'phone', iconName: 'phone', external: false });
@@ -94,7 +94,7 @@
   function renderFloatingMenu(S) {
     const c = S.getState().settings.contact || {};
     const zaloBtn = document.getElementById('ccmb-fab-zalo');
-    const primaryZalo = safeUrl(c.zalo_url || c.hotline || '0985290542');
+    const primaryZalo = window.CCMBUtil.zaloUrl(c);
     if (zaloBtn) {
       if (primaryZalo) {
         zaloBtn.href = primaryZalo;

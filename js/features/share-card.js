@@ -9,7 +9,66 @@
   const green = '#164733', ivory = '#fffdf6', gold = '#edc672', bronze = '#9d6a12';
   const font = '"Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
 
-  function loadCover(src) {
+  async function prepareFonts() {
+    // Canvas-only weights and the Vietnamese subset may not have been used by the page yet.
+    if (document.fonts?.load) {
+      await Promise.allSettled([500, 600, 700, 800].map(weight =>
+        document.fonts.load(`${weight} 32px "Be Vietnam Pro"`, 'Chim cảnh Miền Bắc • Đã cọc • Ms Phượng')));
+    }
+    await document.fonts?.ready;
+  }
+
+  function listingSlug(listing) {
+    for (const value of [listing.code, listing.slug, listing.title, listing.id]) {
+      const slug = String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
+        .toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48).replace(/^-|-$/g, '');
+      if (slug) return slug;
+    }
+    return 'tin';
+  }
+
+  // Prefer words, but split long unspaced tokens at grapheme boundaries so
+  // Vietnamese marks and emoji stay with their base. Only the final line elides.
+  let segmenter;
+  function wrapTextWithEllipsis(ctx, value, width, maxLines) {
+    let text = String(value ?? '').replace(/\s+/g, ' ').trim();
+    // Keep measurements bounded even for pasted runs of invisible characters.
+    if (text.length > 2048) text = text.slice(0, 2048).replace(/[\ud800-\udbff]$/, '') + '…';
+    text = text.normalize('NFC');
+    const lines = [];
+    while (text && lines.length < maxLines) {
+      if (ctx.measureText(text).width <= width) {
+        lines.push(text);
+        break;
+      }
+      const last = lines.length === maxLines - 1;
+      const suffix = last ? '…' : '';
+      if (!segmenter && typeof Intl.Segmenter === 'function') segmenter = new Intl.Segmenter('vi');
+      let part = '';
+      for (const unit of segmenter ? segmenter.segment(text) : text) {
+        const next = part + (unit.segment ?? unit);
+        if (ctx.measureText(next + suffix).width > width) break;
+        part = next;
+      }
+      if (!part || last) {
+        if (ctx.measureText('…').width <= width) lines.push(part.trimEnd() + '…');
+        break;
+      }
+      const space = part.lastIndexOf(' ');
+      if (space > 0 && text[part.length] !== ' ') part = part.slice(0, space);
+      lines.push(part.trimEnd());
+      text = text.slice(part.length).trimStart();
+    }
+    return lines;
+  }
+
+  function writeLines(ctx, value, x, baseline, width, maxLines = 1, spacing = 0) {
+    const lines = wrapTextWithEllipsis(ctx, value, width, maxLines);
+    lines.forEach((line, i) => ctx.fillText(line, x, Math.round(baseline + (i - (lines.length - 1) / 2) * spacing)));
+  }
+
+  function loadCover(value) {
+    const src = window.CCMBUtil.image(value);
     if (!src) return Promise.resolve(null);
     return new Promise(resolve => {
       const img = new Image();
@@ -35,7 +94,7 @@
       wash.addColorStop(1, '#347657');
       ctx.fillStyle = wash;
       ctx.fillRect(x, y, width, height);
-      emblem(ctx, x + width / 2, y + Math.min(height * .52, 790), 250, gold);
+      emblem(ctx, x + width / 2, y + Math.min(height * .52, 790), Math.min(250, height * .74), gold);
       return;
     }
     const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight);
@@ -66,15 +125,16 @@
     if (!text || !window.CCMBQR?.drawCanvas) return;
     try {
       const qCanvas = document.createElement('canvas');
-      window.CCMBQR.drawCanvas(qCanvas, text, { size: boxSize * 2, fg: green, bg: '#ffffff', margin: 2 });
+      // Center the encoder's integer-pixel modules without resampling them.
+      window.CCMBQR.drawCanvas(qCanvas, text, { size: boxSize, fg: green, bg: '#ffffff', margin: 4 });
       ctx.save();
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#d8d2bf';
       ctx.lineWidth = 2;
       ctx.fillRect(x - 6, y - 6, boxSize + 12, boxSize + 12);
       ctx.strokeRect(x - 6, y - 6, boxSize + 12, boxSize + 12);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(qCanvas, x, y, boxSize, boxSize);
+      const inset = Math.floor((boxSize - qCanvas.width) / 2);
+      ctx.drawImage(qCanvas, x + inset, y + inset);
       ctx.restore();
     } catch {}
   }
@@ -86,31 +146,18 @@
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = ivory;
     ctx.fillRect(0, 0, w, h);
-    function label(value, x, y, size, color, max = 960, align = 'left', weight = 700) {
+    function label(value, x, y, size, color, max = 960, align = 'left', weight = 700, lines = 1) {
       ctx.font = `${weight} ${size}px ${font}`;
       ctx.textAlign = align;
       ctx.fillStyle = color;
-      ctx.fillText(String(value), x, y, max);
+      if (value === data.link && value && ctx.measureText(value).width > max) {
+        // Keep the listing ID together on a second line instead of stranding a few digits.
+        value = value.replace('?id=', '?id= ');
+      }
+      writeLines(ctx, value, x, y, max, lines, size * 1.38);
     }
     function title(y, size, color) {
-      ctx.font = `800 ${size}px ${font}`;
-      const width = minimal ? 928 : 960;
-      const words = data.title.trim().split(/\s+/);
-      const lines = [words.shift()];
-      for (const word of words) {
-        const line = lines.length - 1;
-        if (!line && ctx.measureText(`${lines[0]} ${word}`).width > width) lines.push(word);
-        else lines[line] += ' ' + word;
-      }
-      lines.forEach((line, index) => {
-        let text = line;
-        if (ctx.measureText(text).width > width) {
-          while (text && ctx.measureText(`${text}…`).width > width) text = text.slice(0, -1);
-          text += '…';
-        }
-        const baseline = y + (index - (lines.length - 1) / 2) * size * 1.34;
-        label(text, minimal ? 540 : 60, baseline, size, color, width, minimal ? 'center' : 'left', 800);
-      });
+      label(data.title, minimal ? 540 : 60, y, size, color, minimal ? 928 : 960, minimal ? 'center' : 'left', 800, 2);
     }
     function shade(from, to, start, end) {
       const gradient = ctx.createLinearGradient(0, from, 0, to);
@@ -128,49 +175,49 @@
       ctx.strokeRect(33, 33, 1014, 1014);
       label('chimcanhmienbac', 540, 99, 38, green, 720, 'center', 800);
       imageCover(ctx, img, 74, 133, 932, 462);
-      label([data.code, data.status, info].filter(Boolean).join('  ·  '), 540, 652, 26, '#764c08', 924, 'center');
-      title(741, 38, green);
-      label(data.price, 540, 850, 54, '#b92028', 920, 'center', 800);
+      label([data.code, data.status, info].filter(Boolean).join('  ·  '), 540, 643, 24, '#764c08', 924, 'center', 700, 2);
+      title(747, 37, green);
+      label(data.price, 540, 836, 50, '#b92028', 920, 'center', 800);
       if (data.discount > 0 && data.originalPrice) {
         const sub = `Giá gốc ${data.originalPrice}  •  Giảm -${data.discount}%`;
-        label(sub, 540, 876, 20, '#764c08', 900, 'center', 600);
+        label(sub, 540, 872, 20, '#764c08', 900, 'center', 600);
       }
       ctx.fillStyle = bronze;
-      ctx.fillRect(460, 884, 160, 2);
-      label(data.contact, 540, 946, 35, green, 922, 'center', 800);
-      label(data.link, 540, 1000, 23, '#48594f', 924, 'center', 500);
-      if (showQr) drawQrOverlay(ctx, data.link, 924, 922, 106);
+      ctx.fillRect(460, 887, 160, 2);
+      label(data.contact, 540, 937, 34, green, showQr ? 724 : 922, 'center', 800);
+      label(data.link, 540, 991, 20, '#48594f', showQr ? 724 : 924, 'center', 500, 2);
+      if (showQr) drawQrOverlay(ctx, data.link, 918, 914, 114);
     } else {
-      imageCover(ctx, img, 0, 0, w, story ? h : 658);
+      imageCover(ctx, img, 0, 0, w, story ? h : 638);
       shade(0, story ? 530 : 216, '#061b15db', '#061b1500');
       const top = story ? 212 : 86;
       emblem(ctx, 90, top - 14, 62, gold);
       label('chimcanhmienbac', 140, top, 39, '#fff', 555, 'left', 800);
       label(data.code, 1020, top - 3, 28, '#fff', 280, 'right');
       if (story) {
-        shade(830, 1480, '#092c2000', '#092c20');
+        shade(770, 1260, '#092c2000', '#092c20');
         ctx.fillStyle = '#092c20';
-        ctx.fillRect(0, 1480, w, 440);
+        ctx.fillRect(0, 1260, w, h - 1260);
       } else {
         ctx.fillStyle = green;
         ctx.fillRect(0, 940, w, 140);
       }
-      const row = story ? 1136 : 712;
+      const row = story ? 1136 : 697;
       const badge = data.status === 'Đã cọc' ? gold : story ? ivory : green;
       ctx.fillStyle = badge;
       ctx.fillRect(60, row - 35, 202, 48);
       label(data.status, 161, row - 2, 24, badge === green ? '#fff' : green, 182, 'center');
-      label(info, 286, row, story ? 32 : 27, story ? '#fff' : green, 734);
-      title(story ? 1281 : 805, story ? 57 : 40, story ? '#fff' : '#182c22');
-      label(data.price, 60, story ? 1452 : 909, story ? 80 : 56, story ? gold : '#b92028', 960, 'left', 800);
+      label(info, 286, row, story ? 32 : 24, story ? '#fff' : green, 734, 'left', 700, 2);
+      title(story ? 1281 : 796, story ? 57 : 38, story ? '#fff' : '#182c22');
+      label(data.price, 60, story ? 1452 : 892, story ? 80 : 50, story ? gold : '#b92028', 960, 'left', 800);
       if (data.discount > 0 && data.originalPrice) {
-        label(`Giá gốc ${data.originalPrice}  •  -${data.discount}%`, 60, story ? 1510 : 932, story ? 30 : 21, story ? '#e5f0ea' : '#764c08', 900, 'left', 600);
+        label(`Giá gốc ${data.originalPrice}  •  -${data.discount}%`, 60, story ? 1510 : 929, story ? 30 : 21, story ? '#e5f0ea' : '#764c08', 900, 'left', 600);
       }
-      label(data.contact, 60, story ? 1597 : 1003, story ? 48 : 38, story ? '#fff' : gold, 820, 'left', 800);
-      label(data.link, 60, story ? 1663 : 1052, story ? 25 : 23, '#fff', 820, 'left', 500);
+      label(data.contact, 60, story ? 1597 : 993, story ? 48 : 38, story ? '#fff' : gold, story && showQr ? 780 : 820, 'left', 800);
+      label(data.link, 60, story ? 1663 : 1044, story ? 24 : 20, '#fff', story && showQr ? 780 : 820, 'left', 500, 2);
       if (showQr) {
         if (story) drawQrOverlay(ctx, data.link, 862, 1528, 156);
-        else drawQrOverlay(ctx, data.link, 932, 954, 108);
+        else drawQrOverlay(ctx, data.link, 924, 953, 114);
       }
     }
     return canvas;
@@ -180,9 +227,76 @@
     return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG')), 'image/png'));
   }
 
+  // One owner per modal. Do not publish an older toBlob result after another
+  // edit, template change or modal close, even when the browser encodes out of order.
+  async function mountPreview({ wrap, download, warning, covers, paint, filename, description, bind, showToast }) {
+    let images, url, timer, version = 0;
+    function release() {
+      clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+      url = null;
+      download.removeAttribute('href');
+      download.removeAttribute('download');
+      download.setAttribute('aria-disabled', 'true');
+    }
+    function warn(message) {
+      warning.textContent = message;
+      warning.hidden = false;
+    }
+    const observer = new MutationObserver(() => {
+      if (!wrap.isConnected) {
+        release();
+        observer.disconnect();
+      }
+    });
+    observer.observe(wrap.closest('.modal'), { childList: true });
+    async function render(current) {
+      if (!wrap.isConnected || current !== version) return;
+      try {
+        const canvas = paint(images);
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', description);
+        wrap.replaceChildren(canvas);
+        const blob = await png(canvas);
+        if (!wrap.isConnected || current !== version) return;
+        url = URL.createObjectURL(blob);
+        download.href = url;
+        download.download = 'chimcanhmienbac-' + filename() + '.png';
+        download.removeAttribute('aria-disabled');
+        download.textContent = `Tải PNG · ${canvas.width} × ${canvas.height}`;
+      } catch {
+        if (!wrap.isConnected || current !== version) return;
+        if (images.some(Boolean)) {
+          // Never reuse a potentially tainted canvas.
+          images = images.map(() => null);
+          warn('Không thể xuất ảnh gốc. Mẫu tải về dùng nền thương hiệu.');
+          return render(current);
+        }
+        wrap.textContent = 'Không tạo được ảnh xem trước.';
+        download.textContent = 'Không thể tải PNG';
+        warn('Trình duyệt không thể xuất PNG. Vui lòng thử lại trên trình duyệt khác.');
+      }
+    }
+    function refresh(delay = 0) {
+      if (!images) return;
+      const current = ++version;
+      release();
+      download.textContent = 'Đang tạo PNG…';
+      if (delay) timer = setTimeout(() => render(current), delay);
+      else return render(current);
+    }
+    bind(refresh);
+    download.addEventListener('click', () => { if (url) showToast('Đang tải ảnh PNG…', 'success'); });
+    const [loaded] = await Promise.all([Promise.all(covers.map(loadCover)), prepareFonts()]);
+    if (!wrap.isConnected) return;
+    images = loaded;
+    if (images.some(img => !img)) warn('Ảnh thiếu hoặc không tải được (mạng/CORS) sẽ được thay bằng biểu trưng.');
+    await refresh();
+  }
+
   async function openShareCardModal({ listing, S, openModal, showToast }) {
     const ic = window.CCMB_ICONS.icon;
-    const contact = S.getState().settings.contact;
+    const contact = S.getState().settings.contact || {};
     const data = {
       title: listing.title || 'Chim cảnh Miền Bắc',
       status: listing.status === 'RESERVED' ? 'Đã cọc' : window.CCMB_LABELS.status[listing.status] || '',
@@ -212,68 +326,27 @@
       </div>`, 'modal-studio');
 
     const wrap = document.getElementById('sc-preview-wrap');
-    const warning = document.getElementById('sc-warning');
-    const download = document.getElementById('sc-dl-btn');
     const qrToggle = document.getElementById('sc-qr-toggle');
-    const buttons = document.querySelectorAll('[data-sc-template]');
-    const cover = listing.images?.[0];
-    let template = 'square', image, version = 0, url;
-    function release() {
-      if (url) URL.revokeObjectURL(url);
-      url = null;
-    }
-    // The shared shell clears/replaces modal contents on close or navigation.
-    const observer = new MutationObserver(() => {
-      if (!wrap.isConnected) { release(); observer.disconnect(); }
-    });
-    observer.observe(wrap.closest('.modal'), { childList: true });
-    function warn(text) {
-      warning.hidden = false;
-      warning.textContent = text;
-    }
-    async function render() {
-      const current = ++version;
-      release();
-      download.removeAttribute('href');
-      download.setAttribute('aria-disabled', 'true');
-      download.textContent = 'Đang tạo PNG…';
-      try {
-        const canvas = draw(template, data, image, Boolean(qrToggle?.checked));
-        canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', `Ảnh xem trước: ${data.title}, ${data.price}`);
-        wrap.replaceChildren(canvas);
-        const blob = await png(canvas);
-        if (current !== version || !wrap.isConnected) return;
-        url = URL.createObjectURL(blob);
-        download.href = url;
-        download.download = `chimcanhmienbac-${listing.code || 'tin'}-${template}.png`;
-        download.removeAttribute('aria-disabled');
-        download.textContent = `Tải PNG · ${canvas.width} × ${canvas.height}`;
-      } catch {
-        if (current !== version || !wrap.isConnected) return;
-        if (image) {
-          // Never reuse a possibly tainted canvas.
-          image = null;
-          warn('Không thể xuất ảnh gốc (CORS). Đang dùng mẫu chữ không có ảnh.');
-          return render();
-        }
-        wrap.textContent = 'Không tạo được ảnh xem trước.';
-        download.textContent = 'Không thể tải PNG';
-        warn('Trình duyệt không thể xuất PNG. Vui lòng thử lại trên trình duyệt khác.');
+    const buttons = wrap.closest('.modal').querySelectorAll('[data-sc-template]');
+    let template = 'square';
+    await mountPreview({
+      wrap, showToast,
+      download: document.getElementById('sc-dl-btn'),
+      warning: document.getElementById('sc-warning'),
+      covers: [listing.images?.[0]],
+      paint: ([image]) => draw(template, data, image, qrToggle.checked),
+      filename: () => listingSlug(listing) + '-' + template,
+      description: `Ảnh xem trước: ${data.title}, ${data.price}`,
+      bind(refresh) {
+        buttons.forEach(btn => btn.addEventListener('click', () => {
+          if (template === btn.dataset.scTemplate) return;
+          template = btn.dataset.scTemplate;
+          buttons.forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
+          refresh();
+        }));
+        qrToggle.addEventListener('change', () => refresh());
       }
-    }
-    buttons.forEach(btn => btn.addEventListener('click', () => {
-      if (template === btn.dataset.scTemplate) return;
-      template = btn.dataset.scTemplate;
-      buttons.forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
-      if (image !== undefined) render();
-    }));
-    qrToggle?.addEventListener('change', () => { if (image !== undefined) render(); });
-    download.addEventListener('click', () => { if (url) showToast('Đang tải ảnh PNG…', 'success'); });
-    image = await loadCover(cover);
-    if (!wrap.isConnected) return;
-    if (!image) warn(cover ? 'Không tải được ảnh gốc (lỗi mạng hoặc CORS). Mẫu tải về chỉ có chữ và biểu trưng.' : 'Tin chưa có ảnh. Mẫu tải về chỉ có chữ và biểu trưng.');
-    await render();
+    });
   }
 
   function drawBatch(items, imgs, contact, showQr = true) {
@@ -296,11 +369,11 @@
     ctx.fillText('chimcanhmienbac  •  Tuyển chọn tại Hà Nội & Miền Bắc', 146, 118, 760);
 
     // Grid of 2–4 cards
-    const count = Math.min(4, Math.max(2, items.length));
+    const count = items.length;
     const padX = 48, gap = 28, topY = 204, bottomH = 152;
     const gridH = h - topY - bottomH;
     const cols = count === 2 ? 1 : 2;
-    const rows = count <= 2 ? 2 : 2;
+    const rows = 2;
     const cardW = (w - padX * 2 - gap * (cols - 1)) / cols;
     const cardH = (gridH - gap * (rows - 1)) / rows;
 
@@ -308,7 +381,7 @@
       const it = items[i];
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const x = padX + col * (cardW + gap);
+      const x = count === 3 && i === 2 ? (w - cardW) / 2 : padX + col * (cardW + gap);
       const y = topY + row * (cardH + gap);
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#dcd7c7';
@@ -316,7 +389,7 @@
       ctx.fillRect(x, y, cardW, cardH);
       ctx.strokeRect(x, y, cardW, cardH);
 
-      const imgH = Math.round(cardH * (count === 2 ? 0.66 : 0.62));
+      const imgH = cardH - (count === 2 ? 222 : 198);
       imageCover(ctx, imgs[i], x, y, cardW, imgH);
 
       const disc = window.CCMBUtil?.discount(it) || 0;
@@ -331,23 +404,24 @@
 
       const bodyY = y + imgH;
       ctx.textAlign = 'left';
-      const meta = [it.species?.name || it.accessory_categories?.name || '', it.code || ''].filter(Boolean).join(' • ');
+      const meta = [it.code, it.species?.name || it.accessory_categories?.name].filter(Boolean).join(' • ');
+      const wide = count === 2;
       ctx.fillStyle = '#48594f';
-      ctx.font = `600 ${count === 2 ? 22 : 19}px ${font}`;
-      ctx.fillText(meta || 'Tuyển chọn', x + 20, bodyY + 34, cardW - 40);
+      ctx.font = `600 ${wide ? 21 : 18}px ${font}`;
+      writeLines(ctx, meta || 'Tuyển chọn', x + 20, bodyY + 39, cardW - 40, 2, wide ? 29 : 25);
 
       ctx.fillStyle = '#18211c';
-      ctx.font = `800 ${count === 2 ? 32 : 25}px ${font}`;
-      ctx.fillText(String(it.title || '').slice(0, 44), x + 20, bodyY + (count === 2 ? 78 : 70), cardW - 40);
+      ctx.font = `800 ${wide ? 29 : 24}px ${font}`;
+      writeLines(ctx, it.title, x + 20, bodyY + (wide ? 114 : 101), cardW - 40, 2, wide ? 40 : 34);
 
       ctx.fillStyle = '#b92028';
-      ctx.font = `800 ${count === 2 ? 40 : 32}px ${font}`;
-      ctx.fillText(it.priceLabel, x + 20, bodyY + (count === 2 ? 128 : 114), cardW - 40);
+      ctx.font = `800 ${wide ? 36 : 31}px ${font}`;
+      ctx.fillText(it.priceLabel, x + 20, bodyY + (wide ? 180 : 158), cardW - 40);
 
       if (disc > 0 && it.origLabel) {
         ctx.fillStyle = '#6f4906';
         ctx.font = `600 18px ${font}`;
-        ctx.fillText(`Giá gốc ${it.origLabel}`, x + 20, bodyY + (count === 2 ? 156 : 142), cardW - 40);
+        ctx.fillText(`Giá gốc ${it.origLabel}`, x + 20, y + cardH - 12, cardW - 40);
       }
     }
 
@@ -367,8 +441,8 @@
 
   async function openBatch({ listings, S, openModal, showToast }) {
     const ic = window.CCMB_ICONS.icon;
-    const rows = (Array.isArray(listings) ? listings : []).slice(0, 4);
-    if (rows.length < 2) {
+    const rows = Array.isArray(listings) ? listings : [];
+    if (rows.length < 2 || rows.length > 4) {
       return showToast('Chọn từ 2 đến 4 tin để tạo Poster Lô Chim.', 'error');
     }
     const contact = S.getState().settings.contact || {};
@@ -391,50 +465,17 @@
         </div>
       </div>`, 'modal-studio');
 
-    const wrap = document.getElementById('sc-batch-wrap');
-    const warnEl = document.getElementById('sc-batch-warn');
-    const dl = document.getElementById('sc-batch-dl');
     const qrCheck = document.getElementById('sc-batch-qr');
-    let url;
-    const release = () => { if (url) URL.revokeObjectURL(url); url = null; };
-    const observer = new MutationObserver(() => { if (!wrap.isConnected) { release(); observer.disconnect(); } });
-    observer.observe(wrap.closest('.modal'), { childList: true });
-
-    let imgs = await Promise.all(items.map((it) => loadCover(it.images?.[0])));
-    if (!wrap.isConnected) return;
-    if (imgs.some((im, i) => items[i].images?.[0] && !im)) {
-      warnEl.hidden = false;
-      warnEl.textContent = 'Một số ảnh không tải được (CORS/mạng). Các ô đó dùng nền thương hiệu.';
-    }
-    const renderBatch = async () => {
-      release();
-      try {
-        const canvas = drawBatch(items, imgs, contact, Boolean(qrCheck?.checked));
-        wrap.replaceChildren(canvas);
-        const blob = await png(canvas);
-        if (!wrap.isConnected) return;
-        url = URL.createObjectURL(blob);
-        dl.href = url;
-        dl.download = `chimcanhmienbac-poster-lo-${items.length}-tin.png`;
-        dl.removeAttribute('aria-disabled');
-        dl.textContent = 'Tải PNG · 1080 × 1350';
-      } catch {
-        imgs = items.map(() => null);
-        const canvas = drawBatch(items, imgs, contact, Boolean(qrCheck?.checked));
-        wrap.replaceChildren(canvas);
-        const blob = await png(canvas);
-        url = URL.createObjectURL(blob);
-        dl.href = url;
-        dl.download = `chimcanhmienbac-poster-lo-${items.length}-tin.png`;
-        dl.removeAttribute('aria-disabled');
-        dl.textContent = 'Tải PNG · 1080 × 1350';
-        warnEl.hidden = false;
-        warnEl.textContent = 'Ảnh gốc bị chặn CORS nên đã xuất Poster nền thương hiệu.';
-      }
-    };
-    qrCheck?.addEventListener('change', renderBatch);
-    dl.addEventListener('click', () => { if (url) showToast('Đang tải Poster Lô Chim…', 'success'); });
-    await renderBatch();
+    await mountPreview({
+      wrap: document.getElementById('sc-batch-wrap'), showToast,
+      download: document.getElementById('sc-batch-dl'),
+      warning: document.getElementById('sc-batch-warn'),
+      covers: items.map(it => it.images?.[0]),
+      paint: images => drawBatch(items, images, contact, qrCheck.checked),
+      filename: () => items.map(listingSlug).join('-') + '-poster-lo',
+      description: `Poster lô chim gồm ${items.length} tin`,
+      bind: refresh => qrCheck.addEventListener('change', () => refresh())
+    });
   }
 
   function drawDepositSlip(d, img, contact) {
@@ -485,17 +526,17 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = '#48594f';
     ctx.font = `600 22px ${font}`;
-    ctx.fillText(d.species || 'Chim cảnh tuyển chọn', 354, 344, 640);
+    writeLines(ctx, d.species || 'Chim cảnh tuyển chọn', 354, 330, 640, 2, 30);
     ctx.fillStyle = '#18211c';
-    ctx.font = `800 32px ${font}`;
-    ctx.fillText(String(d.title || '').slice(0, 38), 354, 392, 640);
+    ctx.font = `800 29px ${font}`;
+    writeLines(ctx, d.title, 354, 405, 640, 2, 40);
     ctx.fillStyle = '#b92028';
-    ctx.font = `800 38px ${font}`;
-    ctx.fillText(`Giá bán: ${d.priceText}`, 354, 454, 640);
+    ctx.font = `800 34px ${font}`;
+    ctx.fillText(`Giá bán: ${d.priceText}`, 354, 470, 640);
     if (d.customerName) {
       ctx.fillStyle = green;
       ctx.font = `600 23px ${font}`;
-      ctx.fillText(`Khách hàng: ${d.customerName}`, 354, 496, 640);
+      writeLines(ctx, `Khách hàng: ${d.customerName}`, 354, 509, 640);
     }
 
     // Detail table
@@ -503,18 +544,21 @@
     const rows = [
       ['Tiền cọc đã nhận', fmt(d.deposit)],
       ['Số tiền còn lại khi nhận', d.remaining !== null ? fmt(d.remaining) : 'Theo thỏa thuận'],
-      ['Tuyến xe / Nhà xe', d.route || 'Xác nhận trực tiếp qua Zalo'],
+      ['Tuyến xe / Nhà xe', d.route || 'Xác nhận trực tiếp qua Zalo', 3],
       ['Ngày dự kiến gửi', d.shipDate || 'Xác nhận theo chuyến'],
-      ['Ghi chú đóng lồng / kiểm tra', d.note || 'Quay video liền mạch khi mở lồng']
+      ['Ghi chú đóng lồng / kiểm tra', d.note || 'Quay video liền mạch khi mở lồng', 3]
     ];
-    let y = 556;
+    let ry = 544;
+    const rowHeight = lines => lines > 1 ? 118 : 72;
+    const tableH = rows.reduce((total, [, , lines]) => total + rowHeight(lines), 0);
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#dcd7c7';
     ctx.lineWidth = 2;
-    ctx.fillRect(76, y, w - 152, rows.length * 88);
-    ctx.strokeRect(76, y, w - 152, rows.length * 88);
-    rows.forEach(([k, v], i) => {
-      const ry = y + i * 88;
+    ctx.fillRect(76, ry, w - 152, tableH);
+    ctx.strokeRect(76, ry, w - 152, tableH);
+    rows.forEach(([k, v, lines = 1], i) => {
+      const rowH = rowHeight(lines);
+      const baseline = ry + rowH / 2 + 8;
       if (i > 0) {
         ctx.strokeStyle = '#ece8da';
         ctx.lineWidth = 1.5;
@@ -526,11 +570,13 @@
       ctx.textAlign = 'left';
       ctx.fillStyle = '#56645b';
       ctx.font = `600 22px ${font}`;
-      ctx.fillText(k, 102, ry + 52, 360);
+      ctx.fillText(k, 102, baseline, 360);
       ctx.textAlign = 'right';
       ctx.fillStyle = i === 1 && d.remaining > 0 ? '#b92028' : '#18211c';
       ctx.font = `800 ${i <= 1 ? 28 : 24}px ${font}`;
-      ctx.fillText(String(v), w - 102, ry + 52, 480);
+      if (lines > 1) writeLines(ctx, v, w - 102, baseline, 480, lines, 33);
+      else ctx.fillText(v, w - 102, baseline, 480);
+      ry += rowH;
     });
 
     // Unboxing warning + QR
@@ -567,52 +613,43 @@
   async function openDepositSlip({ listing, S, openModal, showToast }) {
     if (!listing) return;
     const ic = window.CCMB_ICONS.icon;
-    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const contact = S.getState().settings.contact || {};
     const priceNum = Number(listing.price) || 0;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
     openModal(`
       <div class="modal-head"><h3>Phiếu Xác Nhận Cọc / Gửi Chim</h3>
         <button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
       </div>
       <div class="sc-layout">
         <div id="ds-preview-wrap" aria-live="polite"><span class="text-muted">Đang dựng phiếu…</span></div>
-        <form id="ds-form" class="sc-controls" style="gap:8px;">
-          <div class="field"><label>Trạng thái</label>
-            <select class="select" name="status">
+        <form id="ds-form" autocomplete="off" class="sc-controls" style="gap:8px;">
+          <div class="field"><label for="ds-status">Trạng thái</label>
+            <select class="select" id="ds-status" name="status">
               <option value="Đã cọc">Đã cọc</option>
               <option value="Xác nhận gửi xe">Xác nhận gửi xe</option>
               <option value="Đã giao">Đã giao</option>
             </select>
           </div>
-          <div class="field"><label>Tên khách (tùy chọn — không lưu DB)</label><input class="input" name="customerName" placeholder="VD: Anh Hùng (Hải Phòng)" /></div>
-          <div class="field"><label>Tiền cọc (VNĐ)</label><input class="input tabular" type="number" min="0" step="10000" name="deposit" value="${priceNum ? Math.round(priceNum * 0.3 / 10000) * 10000 : 0}" /></div>
-          <div class="field"><label>Tuyến xe / Nhà xe</label><input class="input" name="route" placeholder="VD: Hà Nội → Hải Phòng (Nhà xe ...)" /></div>
-          <div class="field"><label>Ngày dự kiến gửi</label><input class="input" type="date" name="shipDate" value="${today}" /></div>
-          <div class="field"><label>Ghi chú đóng lồng &amp; mở kiểm tra</label><input class="input" name="note" value="Quay video liền mạch khi mở lồng" /></div>
+          <div class="field"><label for="ds-customerName">Tên khách (tùy chọn — không lưu DB)</label><input class="input" id="ds-customerName" name="customerName" placeholder="VD: Anh Hùng (Hải Phòng)" /></div>
+          <div class="field"><label for="ds-deposit">Tiền cọc (VNĐ)</label><input class="input tabular" type="number" min="0" step="10000" id="ds-deposit" name="deposit" value="${priceNum ? Math.round(priceNum * 0.3 / 10000) * 10000 : 0}" /></div>
+          <div class="field"><label for="ds-route">Tuyến xe / Nhà xe</label><input class="input" id="ds-route" name="route" placeholder="VD: Hà Nội → Hải Phòng (Nhà xe ...)" /></div>
+          <div class="field"><label for="ds-shipDate">Ngày dự kiến gửi</label><input class="input" type="date" id="ds-shipDate" name="shipDate" value="${today}" /></div>
+          <div class="field"><label for="ds-note">Ghi chú đóng lồng &amp; mở kiểm tra</label><input class="input" id="ds-note" name="note" value="Quay video liền mạch khi mở lồng" /></div>
+          <p id="ds-warning" role="status" hidden></p>
           <a id="ds-dl-btn" class="btn btn-primary btn-lg" aria-disabled="true">Tải PNG · 1080 × 1350</a>
         </form>
       </div>`, 'modal-studio');
 
     const wrap = document.getElementById('ds-preview-wrap');
     const form = document.getElementById('ds-form');
-    const dl = document.getElementById('ds-dl-btn');
-    let url;
-    const release = () => { if (url) URL.revokeObjectURL(url); url = null; };
-    const obs = new MutationObserver(() => { if (!wrap.isConnected) { release(); obs.disconnect(); } });
-    obs.observe(wrap.closest('.modal'), { childList: true });
-
-    let img = await loadCover(listing.images?.[0]);
-    if (!wrap.isConnected) return;
-
-    const renderSlip = async () => {
-      release();
+    form.addEventListener('submit', event => event.preventDefault());
+    function paint([img]) {
       const fd = new FormData(form);
       const deposit = Math.max(0, Number(fd.get('deposit')) || 0);
       const remaining = priceNum > 0 ? Math.max(0, priceNum - deposit) : null;
       const data = {
         status: String(fd.get('status') || 'Đã cọc'),
-        code: listing.code || listing.id?.slice(0, 6) || '',
+        code: listing.code || String(listing.id ?? '').slice(0, 6),
         species: listing.species?.name || listing.accessory_categories?.name || '',
         title: listing.title || 'Chim cảnh Miền Bắc',
         priceText: S.formatVND(listing.price, listing.price_negotiable),
@@ -624,30 +661,17 @@
         note: String(fd.get('note') || '').trim(),
         shareUrl: `${location.origin}/share?id=${encodeURIComponent(listing.id)}`
       };
-      try {
-        const canvas = drawDepositSlip(data, img, contact);
-        wrap.replaceChildren(canvas);
-        const blob = await png(canvas);
-        if (!wrap.isConnected) return;
-        url = URL.createObjectURL(blob);
-        dl.href = url;
-        dl.download = `phieu-coc-${data.code || 'tin'}.png`;
-        dl.removeAttribute('aria-disabled');
-      } catch {
-        img = null;
-        const canvas = drawDepositSlip(data, null, contact);
-        wrap.replaceChildren(canvas);
-        const blob = await png(canvas);
-        url = URL.createObjectURL(blob);
-        dl.href = url;
-        dl.download = `phieu-coc-${data.code || 'tin'}.png`;
-        dl.removeAttribute('aria-disabled');
-      }
-    };
-    form.addEventListener('input', renderSlip);
-    form.addEventListener('change', renderSlip);
-    dl.addEventListener('click', () => { if (url) showToast('Đang tải Phiếu Xác Nhận…', 'success'); });
-    await renderSlip();
+      return drawDepositSlip(data, img, contact);
+    }
+    await mountPreview({
+      wrap, paint, showToast,
+      download: document.getElementById('ds-dl-btn'),
+      warning: document.getElementById('ds-warning'),
+      covers: [listing.images?.[0]],
+      filename: () => listingSlug(listing) + '-phieu-coc',
+      description: 'Phiếu xác nhận cọc / gửi chim: ' + listing.title,
+      bind: refresh => form.addEventListener('input', () => refresh(120))
+    });
   }
 
   window.CCMBShareCard = { openShareCardModal, openBatch, openDepositSlip };

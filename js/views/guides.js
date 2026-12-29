@@ -25,7 +25,7 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
     const custom = util.image(guide.cover_image);
     if (custom) return custom;
     if (LOCAL_COVERS.has(guide.slug)) return `/assets/guides/${guide.slug}.svg`;
-    if (guide.category && CATEGORY_COVERS[guide.category]) return CATEGORY_COVERS[guide.category];
+    if (Object.hasOwn(CATEGORY_COVERS, guide.category)) return CATEGORY_COVERS[guide.category];
     if (guide.related_species_id) {
       const match = (st.listings || []).find((l) =>
         ['APPROVED', 'RESERVED'].includes(l.status) &&
@@ -45,17 +45,25 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
   }
 
   function renderInline(raw) {
-    let out = esc(raw);
-    out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+    // Parse raw tokens once: emphasis must never rewrite an href or code span.
+    const emphasis = text => esc(text).replace(/\*\*([^*]+)\*\*|\*([^*]+)\*/g,
+      (_, bold, italic) => bold ? `<strong>${bold}</strong>` : `<em>${italic}</em>`);
+    let out = '', pos = 0;
+    for (const token of raw.matchAll(/`([^`]+)`|\[([^\[\]]+)\]\(([^)\s]+)\)/g)) {
+      const [match, code, label, url] = token;
+      out += emphasis(raw.slice(pos, token.index));
+      pos = token.index + match.length;
+      if (code) {
+        out += `<code>${esc(code)}</code>`;
+        continue;
+      }
       const safe = util.safeUrl(url);
-      if (!safe) return esc(label);
-      const ext = /^https?:/i.test(safe) && !safe.startsWith(location.origin);
-      return `<a href="${esc(safe)}" ${ext ? 'target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
-    });
-    out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
-    return out;
+      const text = emphasis(label);
+      if (!safe) { out += text; continue; }
+      const ext = new URL(safe).origin !== location.origin;
+      out += `<a href="${esc(safe)}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${text}</a>`;
+    }
+    return out + emphasis(raw.slice(pos));
   }
 
   function parseMarkdown(md) {
@@ -121,7 +129,7 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
     const cover = resolveCover(guide, st);
     const sp = guide.related_species_id ? st.species.find((s) => s.id === guide.related_species_id) : null;
     const related = guide.related_species_id
-      ? st.listings.filter((l) => l.status !== 'SOLD' && (l.species_id === guide.related_species_id || l.item_type === 'ACCESSORY')).slice(0, 4)
+      ? st.listings.filter((l) => ['APPROVED', 'RESERVED'].includes(l.status) && (l.species_id === guide.related_species_id || l.item_type === 'ACCESSORY')).slice(0, 4)
       : [];
     const shareUrl = `${location.origin}/share?guide=${encodeURIComponent(guide.slug)}`;
     const c = st.settings.contact || {};
@@ -155,7 +163,7 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
             <strong>Cần tư vấn riêng về ${esc(sp?.name || 'chế độ chăm chim')}?</strong>
             <p class="text-muted">Nhắn Zalo để ${esc(c.contact_name || 'Ms Phượng')} hỗ trợ chọn cám, lồng và chế độ nuôi phù hợp.</p>
           </div>
-          <a href="${esc(c.zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Zalo ${esc(c.hotline || '0985290542')}</a>
+          <a href="${esc(util.zaloUrl(c))}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Zalo ${esc(c.hotline || '0985290542')}</a>
         </div>
       </article>
       ${related.length ? `<section class="mt-4">
@@ -245,12 +253,17 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
       </div>`}
     </div></section>`;
 
-    document.getElementById('guide-search')?.addEventListener('input', (e) => {
-      searchQ = e.target.value;
+    const search = document.getElementById('guide-search');
+    const updateSearch = (e) => {
+      if (e.isComposing || searchQ === search.value) return;
+      const { selectionStart, selectionEnd } = search;
+      searchQ = search.value;
       renderHub();
       const inp = document.getElementById('guide-search');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-    });
+      if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(selectionStart, selectionEnd); }
+    };
+    search?.addEventListener('input', updateSearch);
+    search?.addEventListener('compositionend', updateSearch);
     document.getElementById('guide-species')?.addEventListener('change', (e) => {
       activeSpecies = e.target.value;
       renderHub();

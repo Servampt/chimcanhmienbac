@@ -1,5 +1,7 @@
 // Cards, media and delegated actions shared by all public views.
 window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModal, openAuthModal, openConfirmModal, copyText, render }) {
+  const util = window.CCMBUtil;
+
   function buildInquiryMessage(l) {
     const st = S.getState();
     const contactName = st.settings.contact.contact_name || 'Ms Phượng';
@@ -26,18 +28,16 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
   }
 
   function renderVideoMarkup(url, autoplay = false) {
-    const u = String(url || '').trim();
-    if (!/^https?:\/\//i.test(u)) return '';
-    const ytMatch = u.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{6,})/);
-    const tikTok = u.match(/^https?:\/\/(?:www\.)?tiktok\.com\/@[^/]+\/video\/(\d+)/i);
-    if (tikTok) return `<div class="video-embed-wrap"><iframe title="Video TikTok" allowfullscreen loading="lazy" src="https://www.tiktok.com/player/v1/${tikTok[1]}"></iframe></div>`;
-    if (ytMatch) {
-      return `<div class="video-embed-wrap"><iframe src="https://www.youtube.com/embed/${ytMatch[1]}?rel=0${autoplay ? '&autoplay=1' : ''}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy" title="Video chim"></iframe></div>`;
+    const info = util.video(url);
+    if (info?.type === 'tiktok') return `<div class="video-embed-wrap"><iframe title="Video TikTok" allowfullscreen loading="lazy" src="https://www.tiktok.com/player/v1/${esc(info.id)}"></iframe></div>`;
+    if (info?.type === 'youtube') {
+      return `<div class="video-embed-wrap"><iframe src="https://www.youtube.com/embed/${esc(info.id)}?rel=0${autoplay ? '&autoplay=1' : ''}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy" title="Video chim"></iframe></div>`;
     }
-    if (/\.(mp4|webm|mov)(\?|$)/i.test(u)) {
-      return `<div class="video-embed-wrap"><video src="${esc(u)}" controls ${autoplay ? 'autoplay' : ''} playsinline preload="metadata"></video></div>`;
+    if (info?.type === 'file') {
+      return `<div class="video-embed-wrap"><video src="${esc(info.url)}" controls ${autoplay ? 'autoplay' : ''} playsinline preload="metadata"></video></div>`;
     }
-    if (/^https?:\/\//i.test(u)) {
+    const u = util.absoluteUrl(url);
+    if (u) {
       return `<div class="card-panel mt-2" style="text-align:center;"><p class="text-muted mt-0 mb-2">Video đang lưu trên nền tảng ngoài (TikTok / Facebook).</p><a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">${ic('play', 15)} Mở xem video thực tế</a></div>`;
     }
     return '';
@@ -48,7 +48,7 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
     const l = st.listings.find((x) => x.id === listingId) || st.myListings.find((x) => x.id === listingId);
     if (!l || !l.video_url) return;
     const contactName = st.settings.contact.contact_name || 'Ms Phượng';
-    const zaloHref = st.settings.contact.zalo_url;
+    const zaloHref = util.zaloUrl(st.settings.contact);
     const msg = buildInquiryMessage(l);
 
     openModal(`
@@ -81,8 +81,8 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
     const imgs = Array.isArray(l.images) ? l.images : [];
     const shop = l.seller_type === 'SHOP';
     const id = esc(l.id);
-    const coverSrc = window.CCMBUtil?.image(imgs[0]) || '';
-    const extraPrice = window.CCMBUtil?.priceExtra(l) || '';
+    const coverSrc = util.image(imgs[0]);
+    const extraPrice = util.priceExtra(l);
     const traits = extractTraitChips(l);
     const tag = l.status === 'RESERVED' ? 'Đã cọc' : l.status === 'SOLD' ? 'Đã bán' : '';
     const area = [l.district, l.province].filter(Boolean).join(', ');
@@ -93,7 +93,7 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
         </a>
         ${tag ? `<span class="stock-flag ${l.status === 'SOLD' ? 'sold' : ''}">${tag}</span>` : l.is_pinned ? `<span class="stock-flag featured">${ic('star',12)} Nổi bật</span>` : ''}
         <button type="button" class="fav-btn ${isFav ? 'active' : ''}" data-fav-id="${id}" aria-label="Lưu yêu thích" aria-pressed="${isFav}">${ic(isFav ? 'heartFilled' : 'heart',18)}</button>
-        ${l.video_url ? `<button class="video-pill-btn" data-quick-video="${id}">${ic('play',12)} Video${l.item_type==='BIRD'?' hót':''}</button>` : ''}
+        ${util.absoluteUrl(l.video_url) || util.video(l.video_url) ? `<button class="video-pill-btn" data-quick-video="${id}">${ic('play',12)} Video${l.item_type==='BIRD'?' hót':''}</button>` : ''}
         ${imgs.length > 1 ? `<span class="photo-qty">${ic('camera',13)} ${imgs.length}</span>` : ''}
       </div>
       <div class="lcard-body">
@@ -153,7 +153,12 @@ window.CCMB_Cards = function ({ S, LBL, esc, ic, showToast, openModal, closeModa
       if (other.dataset.favId !== id) return;
       other.classList.toggle('active', res.added);
       other.setAttribute('aria-pressed', String(res.added));
-      other.innerHTML = ic(res.added ? 'heartFilled' : 'heart', 18);
+      const caption = other.querySelector('small');
+      other.innerHTML = ic(res.added ? 'heartFilled' : 'heart', caption ? 22 : 18);
+      if (caption) {
+        caption.textContent = res.added ? 'Đã lưu' : 'Lưu';
+        other.append(caption);
+      }
     });
     if (location.hash === '#/yeu-thich') render();
     showToast(res.added ? 'Đã lưu vào mục Yêu thích.' : 'Đã bỏ lưu.');

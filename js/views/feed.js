@@ -1,36 +1,92 @@
+// URL state is independent of the DOM and of the recipient's saved preferences.
+window.CCMBFilters = (() => {
+  const defaults = Object.freeze({
+    q: '', item_type: '', species_id: '', accessory_category_id: '', province: 'Hà Nội', district: '',
+    priceMin: '', priceMax: '', age_group: '', gender: '', seller_type: '', onlyAvailable: false,
+    hasVideo: false, sort: 'newest', viewMode: 'grid'
+  });
+  const sorts = { newest: 'Tin mới nhất', price_asc: 'Giá thấp → cao', price_desc: 'Giá cao → thấp', views: 'Xem nhiều nhất' };
+  // VND is integral. Preserve the old strict endpoints and exclude unpriced listings.
+  const bands = {
+    under500: ['Dưới 500k', '1', '499999'], '500to2m': ['500k – 2tr', '500000', '2000000'],
+    '2mto5m': ['2tr – 5tr', '2000000', '5000000'], over5m: ['Trên 5tr', '5000001', '']
+  };
+  function amount(value) {
+    return /^\d{1,15}$/.test(value) ? String(Number(value)) : '';
+  }
+  function inRange(f, price) {
+    if (!f.priceMin && !f.priceMax) return true;
+    const p = Number(price);
+    return Number.isFinite(p) && p > 0 && p >= Number(f.priceMin) && (!f.priceMax || p <= Number(f.priceMax));
+  }
+  const query = value => value.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/, '');
+  function read(params, st = {}) {
+    const get = key => params.get(key) || '';
+    const flag = key => /^(1|true)$/i.test(get(key));
+    const pick = (key, values) => values.includes(get(key)) ? get(key) : '';
+    const id = (key, rows) => {
+      const value = get(key);
+      if (!/^[\w-]{1,100}$/.test(value)) return '';
+      return (st.ready && rows?.find(row => row.id === value || row.slug === value)?.id) || value;
+    };
+    const f = { ...defaults, q: query(get('q')), item_type: pick('type', ['BIRD', 'ACCESSORY']),
+      species_id: id('species', st.species), accessory_category_id: id('category', st.accessoryCategories),
+      district: get('district').trim().slice(0, 80), age_group: pick('age', ['CHICK', 'ADULT', 'BOI', 'THUAN']),
+      gender: pick('gender', ['MALE', 'FEMALE', 'PAIR']), seller_type: flag('shopOnly') ? 'SHOP' : pick('seller', ['SHOP', 'PERSONAL']),
+      onlyAvailable: flag('inStock'), hasVideo: flag('hasVideo'), sort: pick('sort', Object.keys(sorts)) || defaults.sort,
+      viewMode: get('view') === 'list' ? 'list' : 'grid', priceMin: amount(get('priceMin')), priceMax: amount(get('priceMax')) };
+    const province = get('province').trim();
+    if (/^[\p{L}\p{M} .-]{1,32}$/u.test(province)) f.province = province;
+    if (f.item_type === 'ACCESSORY' || (!f.item_type && !f.species_id && f.accessory_category_id)) {
+      f.item_type = 'ACCESSORY';
+      f.species_id = f.age_group = f.gender = '';
+    } else {
+      if (f.species_id) f.item_type = 'BIRD';
+      f.accessory_category_id = '';
+    }
+    return f;
+  }
+  function hash(f) {
+    const params = new URLSearchParams();
+    const values = { q: f.q, type: f.item_type, species: f.species_id, category: f.accessory_category_id,
+      province: f.province !== defaults.province && f.province, district: f.district, priceMin: f.priceMin, priceMax: f.priceMax,
+      age: f.age_group, gender: f.gender, shopOnly: f.seller_type === 'SHOP' && '1', seller: f.seller_type === 'PERSONAL' && 'PERSONAL',
+      hasVideo: f.hasVideo && '1', inStock: f.onlyAvailable && '1', sort: f.sort !== defaults.sort && f.sort,
+      view: f.viewMode === 'list' && 'list' };
+    for (const [key, value] of Object.entries(values)) if (value) params.set(key, value);
+    const search = params.toString();
+    return search ? '#/?' + search : '#/';
+  }
+  return Object.freeze({ defaults, sorts, bands, query, read, hash, amount, inRange });
+})();
+
 // Home feed: the drawer edits a private draft until the visitor applies it.
 window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, openMatcher, showToast, copyText,
-  renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker }) {
+  renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker, syncFilters }) {
   const PAGE_SIZE = 20;
-  const defaults = {
-    q: '', item_type: '', species_id: '', accessory_category_id: '', priceRange: '', district: '',
-    age_group: '', gender: '', seller_type: '', onlyAvailable: false, hasVideo: false
-  };
-  const prices = { under500: 'Dưới 500k', '500to2m': '500k – 2tr', '2mto5m': '2tr – 5tr', over5m: 'Trên 5tr' };
-  const sorts = { newest: 'Tin mới nhất', price_asc: 'Giá thấp → cao', price_desc: 'Giá cao → thấp', views: 'Xem nhiều nhất' };
+  const { defaults, sorts, bands, amount, inRange, hash } = window.CCMBFilters;
+  const prices = Object.fromEntries(Object.entries(bands).map(([key, [label]]) => [key, label]));
+  prices.custom = 'Tự nhập giá…';
   const byId = id => document.getElementById(id);
-  const active = f => Object.keys(defaults).filter(key => f[key]);
+  const active = f => {
+    const keys = Object.keys(defaults).filter(key => !['viewMode', 'priceMin', 'priceMax'].includes(key) && f[key] !== defaults[key]);
+    if (f.priceMin || f.priceMax) keys.push('priceRange');
+    return keys;
+  };
   let root, fields;
 
-  function inRange(range, price) {
-    const p = Number(price);
-    switch (range) {
-      case 'under500': return p > 0 && p < 500000;
-      case '500to2m': return p >= 500000 && p <= 2000000;
-      case '2mto5m': return p >= 2000000 && p <= 5000000;
-      case 'over5m': return p > 5000000;
-      case 'over2m': return p > 2000000;
-      default: return true;
-    }
+  function priceChoice(f) {
+    if (!f.priceMin && !f.priceMax) return '';
+    return Object.keys(bands).find(key => bands[key][1] === f.priceMin && bands[key][2] === f.priceMax) || 'custom';
   }
 
   function filtered(f) {
-    const { listings, selectedProvince } = S.getState();
+    const { listings } = S.getState();
     const query = normalize(f.q);
     const exact = ['item_type', 'species_id', 'accessory_category_id', 'district', 'age_group', 'gender', 'seller_type'].filter(key => f[key]);
-    return listings.filter(l => (!selectedProvince || selectedProvince === 'Tất cả' || l.province === selectedProvince)
-      && exact.every(key => l[key] === f[key]) && (!f.onlyAvailable || l.status !== 'SOLD')
-      && (!f.hasVideo || l.video_url) && inRange(f.priceRange, l.price) && (!query || matches(l, query)));
+    return listings.filter(l => (f.province === 'Tất cả' || l.province === f.province)
+      && exact.every(key => l[key] === f[key]) && (!f.onlyAvailable || (l.status === 'APPROVED' && l.stock_qty !== 0))
+      && (!f.hasVideo || window.CCMBUtil.video(l.video_url)) && inRange(f, l.price) && (!query || matches(l, query)));
   }
 
   function compare(a, b) {
@@ -45,7 +101,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
 
   function catalog(st) {
     const districts = [...new Set([...st.locations, ...st.listings]
-      .filter(l => st.selectedProvince === 'Tất cả' || l.province === st.selectedProvince)
+      .filter(l => feed.province === 'Tất cả' || l.province === feed.province)
       .map(l => l.district).filter(Boolean))];
     const names = rows => Object.fromEntries(rows.filter(row => row.is_active !== false).map(row => [row.id, row.name]));
     const { NA, ...ages } = LBL.ageGroup;
@@ -77,7 +133,11 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     const toggle = (key, id, text, icon, value = '') => `
       <label class="mf-toggle"><input type="checkbox" name="${key}" id="${prefix}-${id}" value="${value}">
         ${ic(icon, 15)}${text}</label>`;
-    return `<div class="mf-fields">${selects}</div><div class="mf-toggles">
+    const bounds = [['priceMin', 'Giá từ (đ)'], ['priceMax', 'Giá đến (đ)']].map(([name, label]) => `
+      <label class="field" hidden><span>${label}</span>
+        <input class="input" id="${prefix}-${name}" name="${name}" inputmode="numeric" maxlength="15" pattern="[0-9]*" placeholder="Không giới hạn">
+      </label>`).join('');
+    return `<div class="mf-fields">${selects}${bounds}</div><div class="mf-toggles">
       ${toggle('onlyAvailable', 'available', 'Còn hàng', 'checkCircle')}
       ${toggle('hasVideo', 'video', 'Có video', 'video')}
       ${toggle('seller_type', 'shop', 'Shop chính chủ', 'shieldCheck', 'SHOP')}
@@ -86,44 +146,84 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
   }
 
   function syncControls(scope, f) {
+    const range = priceChoice(f);
+    const custom = scope.dataset.custom === '1' || range === 'custom';
     scope.querySelectorAll('select[name], input[name]').forEach(el => {
       const key = el.name;
       if (el.type === 'checkbox') {
         el.checked = key === 'seller_type' ? f[key] === el.value : f[key];
-      } else {
+      } else if (key === 'priceMin' || key === 'priceMax') {
+        el.parentElement.hidden = !custom;
         el.value = f[key];
+      } else {
+        el.value = key === 'priceRange' ? (custom ? 'custom' : range) : f[key];
         const accessory = f.item_type === 'ACCESSORY' || f.accessory_category_id;
         el.parentElement.hidden = key === 'accessory_category_id' ? !accessory
           : (accessory && ['species_id', 'gender', 'age_group'].includes(key)) || (key === 'district' && el.length < 2);
       }
-      el.parentElement.classList.toggle('is-on', el.type === 'checkbox' ? el.checked : !!f[key]);
+      el.parentElement.classList.toggle('is-on', el.type === 'checkbox' ? el.checked : !!el.value);
     });
   }
 
   function change(f, el) {
     const key = el.name;
+    const scope = el.closest('#mf-bar, #feed-filter-form');
+    if (key === 'priceRange') {
+      scope.dataset.custom = el.value === 'custom' ? '1' : '';
+      if (!scope.dataset.custom) [, f.priceMin, f.priceMax] = bands[el.value] || ['', '', ''];
+      return;
+    }
+    if (key === 'priceMin' || key === 'priceMax') {
+      scope.dataset.custom = '1';
+      f[key] = amount(el.value);
+      return;
+    }
+    if (!Object.hasOwn(defaults, key)) return;
     if (key === 'seller_type') f[key] = el.checked ? el.value : '';
     else f[key] = el.type === 'checkbox' ? el.checked : el.value;
     if (key === 'species_id' && f.species_id) f.item_type = 'BIRD';
+    if (key === 'item_type' && !f.item_type) f.species_id = '';
     if (f.item_type === 'ACCESSORY') f.species_id = f.age_group = f.gender = '';
     else if (key === 'item_type' || f.item_type === 'BIRD') f.accessory_category_id = '';
   }
 
   function chips(f) {
+    const range = priceChoice(f);
+    const price = [f.priceMin && 'Từ ' + Number(f.priceMin).toLocaleString('vi-VN') + 'đ',
+      f.priceMax && 'Đến ' + Number(f.priceMax).toLocaleString('vi-VN') + 'đ'].filter(Boolean).join(' · ');
     const labels = { q: `“${f.q}”`, seller_type: f.seller_type === 'SHOP' ? 'Shop chính chủ' : 'Cá nhân',
+      priceRange: range === 'custom' ? price : prices[range], sort: sorts[f.sort],
       onlyAvailable: 'Còn hàng', hasVideo: 'Có video' };
     return active(f).map(key => {
-      const label = esc(labels[key] || fields[key]?.[2][f[key]] || f[key]);
+      const items = fields[key]?.[2];
+      const label = esc(labels[key] || (items && Object.hasOwn(items, f[key]) ? items[f[key]] : f[key]));
       return `<button type="button" data-mf-remove="${key}" aria-label="Gỡ ${label}"><span>${label}</span>${ic('x', 14)}</button>`;
     }).join('');
   }
 
+  function remove(f, key, scope) {
+    if (!key || key === 'priceRange') {
+      scope.dataset.custom = '';
+      f.priceMin = f.priceMax = '';
+    }
+    if (!key) Object.assign(f, defaults, { viewMode: f.viewMode });
+    else if (Object.hasOwn(defaults, key)) f[key] = defaults[key];
+    if (key === 'item_type') f.species_id = f.accessory_category_id = '';
+    if (key === 'province') f.district = '';
+  }
+
   function apply(next) {
-    const changedSpecies = next.species_id !== feed.species_id;
+    if (!root?.isConnected) return;
+    const moved = next.province !== feed.province;
     if (next.q !== feed.q) byId('header-search-input').value = next.q;
     Object.assign(feed, next);
-    if (changedSpecies) renderHome();
-    else update();
+    syncFilters();
+    if (moved) {
+      byId('header-loc-text').textContent = feed.province;
+      return renderHome();
+    }
+    document.querySelectorAll('[data-pick-sp]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.pickSp === feed.species_id)));
+    update();
   }
 
   function drawer() {
@@ -145,21 +245,27 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     form.onchange = e => { change(draft, e.target); refresh(); };
     form.onclick = e => {
       const key = e.target.closest('[data-mf-remove]')?.dataset.mfRemove;
-      if (key) draft[key] = defaults[key];
-      else if (e.target.closest('#feed-filter-reset')) Object.assign(draft, defaults, { sort: 'newest' });
-      else return;
+      if (!key && !e.target.closest('#feed-filter-reset')) return;
+      remove(draft, key, form);
       refresh();
     };
-    form.onsubmit = e => { e.preventDefault(); closeModal(); apply(draft); };
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (!form.isConnected) return;
+      byId('mf-bar').dataset.custom = '';
+      closeModal();
+      apply(draft);
+    };
     refresh();
   }
 
   async function saveSearch(e) {
     const button = e.currentTarget;
-    const { selectedProvince } = S.getState();
+    const selectedProvince = feed.province;
     button.disabled = true;
     try {
       const result = await S.saveSearch(feed.q, { species_id: feed.species_id, province: selectedProvince === 'Tất cả' ? '' : selectedProvince });
+      if (!button.isConnected) return;
       if (!result.ok) {
         showToast(result.message, 'error');
         if (result.needLogin) openAuthModal('login');
@@ -232,7 +338,9 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     const copySpeciesBtn = activeSpecies
       ? `<button type="button" id="mf-copy-species-link" data-species-key="${esc(activeSpecies.slug || activeSpecies.id)}">${ic('copy', 14)}<span>Copy link loài</span></button>`
       : '';
-    byId('mf-active').innerHTML = count ? `${chips(feed)}${copySpeciesBtn}<button type="button" id="fc-clear-btn">Xóa bộ lọc</button>` : '';
+    byId('mf-active').innerHTML = count ? `${chips(feed)}
+      <button type="button" id="mf-copy-filter-link">${ic('copy', 14)}<span>Copy link bộ lọc</span></button>
+      ${copySpeciesBtn}<button type="button" id="fc-clear-btn">Xóa bộ lọc</button>` : '';
     results(st, list, loading);
   }
 
@@ -240,7 +348,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     root = byId('market-feed');
     const st = S.getState();
     fields = catalog(st);
-    const place = st.selectedProvince === 'Tất cả' ? 'Miền Bắc' : st.selectedProvince;
+    const place = feed.province === 'Tất cả' ? 'Miền Bắc' : feed.province;
     root.innerHTML = `<div class="mf-head">
       <div class="mf-heading"><h2>Tin đăng</h2><span class="tabular" id="feed-count-text" role="status"></span>
         <button type="button" id="mf-place">${ic('mapPin', 15)}${esc(place)}${ic('chevronDown', 13)}</button></div>
@@ -263,25 +371,30 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
       change(next, e.target);
       apply(next);
     };
-    byId('fc-sort').onchange = e => { feed.sort = e.target.value; update(); };
+    byId('fc-sort').onchange = e => apply({ ...feed, sort: e.target.value });
     root.onclick = e => {
       const button = e.target.closest('button');
       if (!button) return;
       const { mfRemove, vmode } = button.dataset;
-      if (button.matches('#fc-clear-btn, #empty-clear-filter')) apply({ ...defaults, sort: 'newest' });
-      else if (button.matches('#mf-copy-species-link')) {
+      if (mfRemove || button.matches('#fc-clear-btn, #empty-clear-filter')) {
+        const next = { ...feed };
+        remove(next, mfRemove, byId('mf-bar'));
+        apply(next);
+      } else if (button.matches('#mf-copy-filter-link')) {
+        copyText(location.origin + '/' + hash(feed), 'Đã sao chép link bộ lọc — dán gửi qua Zalo nhé!');
+      } else if (button.matches('#mf-copy-species-link')) {
         const key = button.dataset.speciesKey;
         const url = `${location.origin}/share?species=${encodeURIComponent(key)}`;
         copyText(url, 'Đã copy link loài — dán gửi khách qua Zalo!');
-      }
-      else if (mfRemove) apply({ ...feed, [mfRemove]: defaults[mfRemove] });
-      else if (vmode && vmode !== feed.viewMode) {
-        feed.viewMode = vmode;
+      } else if (vmode && vmode !== feed.viewMode) {
         localStorage.setItem('ccmb_view_mode', vmode);
-        update();
+        apply({ ...feed, viewMode: vmode });
       }
     };
     update();
   }
-  return { mount, update };
+  function unmount() {
+    root = fields = null;
+  }
+  return { mount, update, apply, unmount };
 };

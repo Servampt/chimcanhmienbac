@@ -51,7 +51,7 @@
       el.setAttribute('aria-pressed', String(active));
       el.setAttribute('aria-label', label);
       el.title = label;
-      const caption = el.querySelector('span');
+      const caption = el.querySelector('span, small');
       if (caption) caption.textContent = label;
     });
     if (document.getElementById('compare-table')) {
@@ -63,7 +63,8 @@
   function renderTable(listings) {
     const { S, LBL, esc, ic } = app;
     const { contact } = S.getState().settings;
-    const zalo = contact.zalo_url || 'https://zalo.me/0985290542';
+    const util = window.CCMBUtil;
+    const zalo = util.zaloUrl(contact);
     const birds = listings.every(l => l.item_type === 'BIRD');
     const rows = [
       ['Giá', l => `${S.formatVND(l.price, l.price_negotiable)}${window.CCMBUtil?.discount(l) > 0 ? ` (Gốc ${S.formatVND(l.original_price)}, -${window.CCMBUtil.discount(l)}%)` : ''}`, 'cmp-price'],
@@ -72,14 +73,14 @@
       ['Độ tuổi', l => l.item_type === 'BIRD' && LBL.ageGroup[l.age_group]],
       ['Giới tính', l => l.item_type === 'BIRD' && LBL.gender[l.gender]],
       ['Đặc điểm', l => l.bird_traits],
-      ['Có video', l => l.video_url ? 'Có' : 'Không'],
+      ['Có video', l => util.absoluteUrl(l.video_url) || util.video(l.video_url) ? 'Có' : 'Không'],
       ['Khu vực', l => [l.district, l.province].filter(Boolean).join(', ')]
     ];
     const table = document.getElementById('compare-table');
     table.style.setProperty('--columns', listings.length);
     table.innerHTML = `
       <thead><tr><th scope="col">Tin đã chọn</th>${listings.map(l => {
-        const src = l.images?.[0];
+        const src = util.image(l.images?.[0]);
         return `<th scope="col" class="cmp-item">
           <a href="#/tin/${encodeURIComponent(l.id)}" data-compare-detail>
             <span class="cmp-cover">${ic(l.item_type === 'BIRD' ? 'bird' : 'cage', 34)}${src ? `<img src="${esc(src)}" alt="" decoding="async">` : ''}</span>

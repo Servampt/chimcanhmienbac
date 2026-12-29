@@ -24,7 +24,7 @@ window.CCMB_Matcher = function ({ S, esc, ic, normalize, openModal, copyText }) 
     if (budget !== 4 && inBudget) reasons.push('Đúng tầm giá');
     if (purpose) reasons.push(evidence[goal]);
     if (flags[priority]) reasons.push(['Có video', 'Đã thuần', 'Shop chính chủ', 'Còn hàng'][priority]);
-    if (!reasons.length) reasons.push(flags[3] ? 'Còn hàng' : 'Đã cọc');
+    if (!reasons.length) reasons.push(flags[3] ? 'Còn hàng' : row.status === 'RESERVED' ? 'Đã cọc' : 'Cần hỏi lại tình trạng');
     return { row, reasons, exact: purpose && inBudget && flags[priority],
       score: 5 * inBudget + 4 * flags[priority] + 3 * purpose + Number(flags[3]) };
   }
@@ -51,7 +51,7 @@ window.CCMB_Matcher = function ({ S, esc, ic, normalize, openModal, copyText }) 
               <span><strong>${esc(row.title)}</strong><b>${esc(S.formatVND(row.price, row.price_negotiable))}${row.status === 'RESERVED' ? ' · Đã cọc' : ''}</b>
               <small>${exact ? '' : 'Gần đúng · '}${esc(reasons.join(' • '))}</small></span>${ic('chevronRight', 16)}</a>`;
           }).join('')}</div>
-          <a id="match-zalo" class="btn btn-zalo" href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Gửi bộ tiêu chí này cho ${esc(contact.contact_name)} tìm giúp</a>`;
+          <a id="match-zalo" class="btn btn-zalo" href="${esc(util.zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Gửi bộ tiêu chí này cho ${esc(contact.contact_name)} tìm giúp</a>`;
       } else {
         body = `<h3>${steps[n][0]}</h3><div class="match-options">${steps[n][1].map((label, i) =>
           `<button type="button" data-choice="${i}">${label}${ic('arrowRight',17)}</button>`).join('')}</div>`;

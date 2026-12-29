@@ -4,6 +4,8 @@ window.CCMBUtil = (() => {
     if (typeof value !== 'string') return '';
     const raw = value.trim();
     if (!raw || /[\x00-\x1f\x7f\\]/.test(raw) || raw.startsWith('//')) return '';
+    // URL() repairs malformed HTTP URLs (e.g. https:foo or https:///host).
+    if (/^https?:/i.test(raw) && !/^https?:\/\/[^/?#\s]/i.test(raw)) return '';
     try {
       const url = new URL(raw, location.href);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
@@ -11,11 +13,20 @@ window.CCMBUtil = (() => {
     } catch { return ''; }
   }
 
+  function absoluteUrl(value) {
+    return typeof value === 'string' && /^https?:\/\//i.test(value.trim()) ? safeUrl(value) : '';
+  }
+
+  function zaloUrl(contact) {
+    const official = window.CCMB_DEFAULTS.contact.zalo_url;
+    return contact?.zalo_url === official ? contact.zalo_url : official;
+  }
+
   function image(value) {
     // Only raster images from legacy listings and locally created form previews.
     if (typeof value !== 'string') return '';
     if (/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(value)) return value;
-    if (value.startsWith(`blob:${location.origin}/`)) return value;
+    if (value.startsWith(`blob:${location.origin}/`) && !/[\x00-\x20\x7f\\"'<>]/.test(value)) return value;
     return safeUrl(value);
   }
 
@@ -48,5 +59,5 @@ window.CCMBUtil = (() => {
     const old = window.CCMBStore.formatVND(Number(row.original_price));
     return `<span class="price-extra tabular"><s>${old}</s><b>-${rate.toLocaleString('vi-VN')}%</b></span>`;
   }
-  return Object.freeze({ safeUrl, image, video, discount, priceExtra });
+  return Object.freeze({ safeUrl, absoluteUrl, zaloUrl, image, video, discount, priceExtra });
 })();

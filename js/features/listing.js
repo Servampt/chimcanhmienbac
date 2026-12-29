@@ -75,7 +75,8 @@
     const initType = editListing?.item_type || 'BIRD';
     const existingImages = (!isClone && Array.isArray(editListing?.images)) ? [...editListing.images] : [];
     // item: { url?, blob?, preview }
-    const mediaItems = existingImages.map((u) => ({ url: u, preview: u }));
+    const util = window.CCMBUtil;
+    const mediaItems = existingImages.map((u) => ({ url: u, preview: util.image(u) }));
 
     appEl.innerHTML = `
       <section class="section">
@@ -171,7 +172,7 @@
               </div>
               <div class="field">
                 <label for="lf-stock">Số lượng tồn kho</label>
-                <input type="number" class="input tabular" id="lf-stock" name="stock_qty" min="0" value="${editListing?.stock_qty ?? 1}" />
+                <input type="number" class="input tabular" id="lf-stock" name="stock_qty" min="0" value="${esc(editListing?.stock_qty ?? 1)}" />
               </div>
             </div>
 
@@ -179,7 +180,7 @@
               <div class="field">
                 <label for="lf-price">Giá bán (VNĐ)</label>
                 <input type="number" class="input tabular" id="lf-price" name="price" min="0" step="1000"
-                  value="${editListing?.price ?? ''}" placeholder="VD: 500000" ${editListing?.price_negotiable ? 'disabled' : ''} />
+                  value="${esc(editListing?.price ?? '')}" placeholder="VD: 500000" ${editListing?.price_negotiable ? 'disabled' : ''} />
               </div>
               <div class="field" style="justify-content:flex-end;">
                 <label class="checkbox-row" style="height:44px;">
@@ -193,7 +194,7 @@
               <div class="field mb-2">
                 <label for="lf-orig-price">Giá gốc (tùy chọn — để gạch ngang nếu đang giảm giá)</label>
                 <input type="number" class="input tabular" id="lf-orig-price" name="original_price" min="0" step="1000"
-                  value="${editListing?.original_price ?? ''}" placeholder="VD: 800000 (phải lớn hơn giá bán)" ${editListing?.price_negotiable ? 'disabled' : ''} />
+                  value="${esc(editListing?.original_price ?? '')}" placeholder="VD: 800000 (phải lớn hơn giá bán)" ${editListing?.price_negotiable ? 'disabled' : ''} />
               </div>
               <details class="lf-dossier mb-2" ${editListing?.bird_profile && Object.values(editListing.bird_profile).some(Boolean) ? 'open' : ''}>
                 <summary>Hồ sơ Nghệ nhân (tùy chọn — tăng uy tín chốt đơn)</summary>
@@ -372,8 +373,11 @@
     });
 
     negCheck.addEventListener('change', () => {
-      priceInput.disabled = negCheck.checked;
-      if (negCheck.checked) priceInput.value = '';
+      for (const input of [priceInput, form.elements.original_price]) {
+        if (!input) continue;
+        input.disabled = negCheck.checked;
+        if (negCheck.checked) input.value = '';
+      }
     });
 
     provSel.addEventListener('change', () => {
@@ -406,7 +410,7 @@
         const control = form.elements.namedItem(key);
         values[key] = control.type === 'checkbox' ? control.checked : control.value;
       }
-      if (!/^https?:\/\//i.test(values.video_url)) delete values.video_url;
+      if (!util.absoluteUrl(values.video_url)) delete values.video_url;
       try {
         localStorage.setItem(draftKey, JSON.stringify(values));
         dirty = false;
@@ -496,7 +500,7 @@
     };
 
     function release(item) {
-      if (item.preview?.startsWith('blob:')) URL.revokeObjectURL(item.preview);
+      if (item.blob && item.preview) URL.revokeObjectURL(item.preview);
     }
     window.CCMBListing.dispose = () => {
       disposed = true;
@@ -634,6 +638,7 @@
         ev.preventDefault();
         const fd = Object.fromEntries(new FormData(ev.target).entries());
         const res = await S.saveSpecies({ name: fd.name, emoji: fd.emoji || '🐦', group_type: fd.group_type, is_active: true, sort_order: 150 });
+        if (!active() || !ev.target.isConnected) return;
         if (!res.ok) return showToast(res.message || 'Không thêm được loài mới.', 'error');
         const list = S.getState().species.filter((s) => s.is_active !== false);
         const sel = document.getElementById('lf-species');
@@ -661,6 +666,7 @@
         ev.preventDefault();
         const fd = Object.fromEntries(new FormData(ev.target).entries());
         const res = await S.saveAccessoryCategory({ name: fd.name, icon: fd.icon || '🧺', is_active: true, sort_order: 150 });
+        if (!active() || !ev.target.isConnected) return;
         if (!res.ok) return showToast(res.message || 'Không thêm được danh mục.', 'error');
         const list = S.getState().accessoryCategories.filter((c) => c.is_active !== false);
         const sel = document.getElementById('lf-acccat');
@@ -687,8 +693,8 @@
 
     document.getElementById('lf-add-url-btn').addEventListener('click', () => {
       const inp = document.getElementById('lf-img-url');
-      const u = inp.value.trim();
-      if (!u || !/^https?:\/\//i.test(u)) return showToast('Vui lòng nhập URL ảnh hợp lệ (https://...).', 'error');
+      const u = util.absoluteUrl(inp.value);
+      if (!u) return showToast('Vui lòng nhập URL ảnh hợp lệ (https://...).', 'error');
       if (mediaItems.length >= 10) return showToast('Tối đa 10 ảnh cho mỗi tin đăng.', 'error');
       mediaItems.push({ url: u, preview: u });
       inp.value = '';
@@ -705,6 +711,18 @@
       }
       if (itemType === 'ACCESSORY' && !fd.get('accessory_category_id')) {
         return showToast('Vui lòng chọn danh mục phụ kiện.', 'error');
+      }
+
+      const videoUrl = video.value.trim();
+      if (videoUrl && !util.absoluteUrl(videoUrl) && !util.video(videoUrl)) {
+        video.focus();
+        return showToast('Vui lòng nhập URL video hợp lệ (https://...).', 'error');
+      }
+      const priceNum = Number(fd.get('price') || 0);
+      const origRaw = String(fd.get('original_price') || '').trim();
+      const origNum = origRaw === '' ? null : Number(origRaw);
+      if (st.v3Ready && !negCheck.checked && origNum !== null && priceNum > 0 && origNum < priceNum) {
+        return showToast('Giá gốc không được thấp hơn giá bán.', 'error');
       }
 
       const original = submit.textContent;
@@ -732,12 +750,6 @@
         }
         submit.textContent = 'Đang lưu tin…';
         progress.hidden = true;
-        const priceNum = Number(fd.get('price') || 0);
-        const origRaw = String(fd.get('original_price') || '').trim();
-        const origNum = origRaw === '' ? null : Number(origRaw);
-        if (st.v3Ready && !negCheck.checked && origNum !== null && priceNum > 0 && origNum < priceNum) {
-          return showToast('Giá gốc không được thấp hơn giá bán.', 'error');
-        }
         const payload = {
           id: isEdit ? editListing.id : undefined,
           item_type: itemType,
@@ -765,7 +777,7 @@
           ward: fd.get('ward') || '',
           contact_phone: fd.get('contact_phone') || '',
           contact_zalo: fd.get('contact_zalo') || '',
-          video_url: fd.get('video_url') || '',
+          video_url: videoUrl,
           images: finalUrls
         };
         if (isAdmin) {

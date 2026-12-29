@@ -9,6 +9,7 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
 
   function unmount() {
     if (observer) {
+      observer.takeRecords();
       observer.disconnect();
       observer = null;
     }
@@ -16,6 +17,7 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
       document.removeEventListener('keydown', keyHandler);
       keyHandler = null;
     }
+    appEl.querySelectorAll('.reel iframe[src]').forEach(frame => frame.removeAttribute('src'));
     appEl.querySelectorAll('.reel video').forEach((v) => {
       try { v.pause(); } catch {}
     });
@@ -35,11 +37,13 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
     if (info.type === 'file') {
       return `<video class="reel-video" src="${esc(info.url)}" ${poster ? `poster="${esc(poster)}"` : ''} playsinline loop preload="metadata" ${muted ? 'muted' : ''}></video>`;
     }
+    // Use a quoted CSS string; HTML escaping alone cannot delimit a CSS url().
+    const background = poster ? `style="background:url(&quot;${esc(poster)}&quot;) center/cover no-repeat;"` : '';
     if (info.type === 'youtube') {
-      return `<div class="reel-embed" ${poster ? `style="background:url('${esc(poster)}') center/cover no-repeat;"` : ''}><iframe data-src="https://www.youtube.com/embed/${esc(info.id)}?rel=0&playsinline=1&enablejsapi=1&autoplay=1&mute=${muted ? 1 : 0}" title="Video ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+      return `<div class="reel-embed" ${background}><iframe data-src="https://www.youtube.com/embed/${esc(info.id)}?rel=0&playsinline=1&enablejsapi=1&autoplay=1&mute=${muted ? 1 : 0}" title="Video ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
     }
     if (info.type === 'tiktok') {
-      return `<div class="reel-embed" ${poster ? `style="background:url('${esc(poster)}') center/cover no-repeat;"` : ''}><iframe data-src="https://www.tiktok.com/player/v1/${esc(info.id)}?muted=${muted ? 1 : 0}" title="Video TikTok ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+      return `<div class="reel-embed" ${background}><iframe data-src="https://www.tiktok.com/player/v1/${esc(info.id)}?muted=${muted ? 1 : 0}" title="Video TikTok ${esc(l.title)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
     }
     return '';
   }
@@ -62,7 +66,7 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
         <div class="reels-empty-actions">
           ${activeSpecies ? `<button type="button" class="btn btn-outline-light" id="reel-reset-sp">Xem tất cả loài</button>` : ''}
           <a href="#/" class="btn btn-primary">Xem chim đang bán</a>
-          <a href="${esc(c.zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn ${esc(c.contact_name || 'Ms Phượng')} xin clip</a>
+          <a href="${esc(util.zaloUrl(c))}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Nhắn ${esc(c.contact_name || 'Ms Phượng')} xin clip</a>
           ${isAdmin ? `<a href="#/dang-tin" class="btn btn-outline-light">${ic('plus', 15)} Đăng tin kèm video</a>` : ''}
         </div>
       </div>
@@ -138,7 +142,7 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
               <h2>${esc(l.title)}</h2>
               <div class="reel-price tabular"><strong>${esc(S.formatVND(l.price, l.price_negotiable))}</strong>${extraPrice}</div>
               <div class="reel-ctas">
-                <a class="btn btn-zalo" href="${esc(c.zalo_url)}" target="_blank" rel="noopener noreferrer" data-reel-zalo="${esc(l.id)}">${ic('zalo', 18)} Chốt Zalo con này</a>
+                <a class="btn btn-zalo" href="${esc(util.zaloUrl(c))}" target="_blank" rel="noopener noreferrer" data-reel-zalo="${esc(l.id)}">${ic('zalo', 18)} Chốt Zalo con này</a>
                 <a class="btn btn-outline-light" href="#/tin/${esc(l.id)}">Xem chi tiết</a>
               </div>
             </div>
@@ -151,15 +155,6 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
       activeSpecies = btn.dataset.reelSp || '';
       render();
     }));
-
-    document.getElementById('reel-mute-btn')?.addEventListener('click', (e) => {
-      muted = !muted;
-      const b = e.currentTarget;
-      b.textContent = muted ? '🔇' : '🔊';
-      b.setAttribute('aria-label', muted ? 'Bật tiếng' : 'Tắt tiếng');
-      b.setAttribute('aria-pressed', String(!muted));
-      appEl.querySelectorAll('.reel video').forEach((v) => { v.muted = muted; });
-    });
 
     appEl.querySelectorAll('[data-reel-toggle]').forEach((stage) => stage.addEventListener('click', () => {
       const video = stage.querySelector('video');
@@ -187,16 +182,14 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
 
     const slides = [...appEl.querySelectorAll('.reel')];
     activeIdx = 0;
-    const syncFrames = (center) => {
-      slides.forEach((s, i) => {
-        const iframe = s.querySelector('iframe[data-src]');
-        if (!iframe) return;
-        const near = Math.abs(i - center) <= 1;
-        if (near && !iframe.src) iframe.src = iframe.dataset.src;
-        else if (!near && iframe.src) iframe.removeAttribute('src');
-      });
+    // Mount only the visible player. Adjacent embeds may also autoplay audio.
+    const activateFrame = slide => {
+      const frame = slide.querySelector('iframe[data-src]');
+      if (!frame) return;
+      const url = new URL(frame.dataset.src);
+      url.searchParams.set(url.hostname === 'www.tiktok.com' ? 'muted' : 'mute', muted ? '1' : '0');
+      if (frame.src !== url.href) frame.src = url.href;
     };
-    syncFrames(0);
     window.CCMB_Compare?.refresh?.();
 
     const toggleMute = () => {
@@ -208,10 +201,12 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
         b.setAttribute('aria-pressed', String(!muted));
       }
       appEl.querySelectorAll('.reel video').forEach((v) => { v.muted = muted; });
+      if (slides[activeIdx]?.querySelector('iframe[src]')) activateFrame(slides[activeIdx]);
     };
 
+    document.getElementById('reel-mute-btn')?.addEventListener('click', toggleMute);
     keyHandler = (e) => {
-      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (document.body.classList.contains('no-scroll')) return;
       const k = e.key;
       if (k === 'ArrowDown' || k === 'j' || k === 'J') {
@@ -225,7 +220,7 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
       } else if (k === 'm' || k === 'M') {
         e.preventDefault();
         toggleMute();
-      } else if (k === ' ') {
+      } else if (k === ' ' && !e.target.closest?.('button,a')) {
         const video = slides[activeIdx]?.querySelector('video');
         if (video) {
           e.preventDefault();
@@ -238,25 +233,32 @@ window.CCMB_Reels = function ({ S, appEl, esc, ic, showToast, openAuthModal, cop
     document.addEventListener('keydown', keyHandler);
 
     if ('IntersectionObserver' in window) {
-      observer = new IntersectionObserver((entries) => {
+      observer = new IntersectionObserver((entries, source) => {
+        if (source !== observer) return;
         entries.forEach((entry) => {
           const slide = entry.target;
           const idx = slides.indexOf(slide);
           const video = slide.querySelector('video');
           if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
-            if (idx >= 0) { activeIdx = idx; syncFrames(idx); }
+            if (idx >= 0) activeIdx = idx;
+            activateFrame(slide);
             if (video) {
               video.muted = muted;
               video.play().catch(() => {});
               slide.querySelector('.reel-stage')?.classList.remove('is-paused');
             }
-          } else if (video) {
-            try { video.pause(); } catch {}
+          } else {
+            slide.querySelector('iframe[src]')?.removeAttribute('src');
+            video?.pause();
           }
         });
-      }, { root: document.getElementById('reel-track'), threshold: [0.25, 0.6, 0.9] });
+      }, { root: document.getElementById('reel-track'), threshold: 0.6 });
       slides.forEach((s) => observer.observe(s));
     } else if (slides[0]) {
+      // Older browsers: keep lazy frames usable without autoplaying offscreen.
+      appEl.querySelectorAll('.reel iframe[data-src]').forEach(frame => {
+        frame.src = frame.dataset.src.replace('autoplay=1', 'autoplay=0');
+      });
       const v = slides[0].querySelector('video');
       if (v) { v.muted = muted; v.play().catch(() => {}); }
     }

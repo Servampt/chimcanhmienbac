@@ -4,6 +4,20 @@
 window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal, closeModal,
   openConfirmModal, openAuthModal, showToast, copyText, renderCard, bindCardActions,
   renderVideoMarkup, buildInquiryMessage, openLightbox, bindImageStates, render }) {
+  const { image: safeImage, zaloUrl } = window.CCMBUtil;
+  const birdQuestions = [
+    ['Con này còn không?', 'Con này còn không ạ?'],
+    ['Xin clip hót hôm nay', 'Chị gửi mình xin clip hót hôm nay được không ạ?'],
+    ['Hỏi gửi xe đi tỉnh', 'Chị cho mình hỏi cách gửi xe đi tỉnh và điểm nhận chim với ạ.'],
+    ['Chế độ cám / đi giàn', 'Chim đang ăn cám gì và đã quen đi giàn chưa ạ?']
+  ];
+  const accessoryQuestions = [
+    ['Còn hàng không?', 'Sản phẩm này còn hàng không ạ?'],
+    ['Xin ảnh thực tế', 'Chị gửi mình xin ảnh thực tế của sản phẩm nhé.'],
+    ['Hỏi gửi xe đi tỉnh', 'Chị cho mình hỏi cách gửi xe đi tỉnh với ạ.'],
+    ['Cách sử dụng', 'Chị hướng dẫn mình cách sử dụng sản phẩm này được không ạ?']
+  ];
+  const questionsFor = l => l.item_type === 'BIRD' ? birdQuestions : accessoryQuestions;
   const cooldownKey = 'ccmb_cm_cd_until';
   let commentCooldownTimer = null;
   let commentCooldownUntil = 0;
@@ -109,15 +123,17 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
           <dl>${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
         </section>`;
       })()}
-      ${items.length ? `<details class="dt-policy">
+      <details class="dt-policy">
         <summary>${ic('truck', 21)}<span>${esc(policy.title || 'Chính sách giao dịch & gửi xe Miền Bắc')}</span>${ic('chevronDown', 18)}</summary>
-        <ul>${items.map(item => `<li>${esc(item)}</li>`).join('')}</ul>
-      </details>` : ''}
+        ${items.length ? `<ul>${items.map(item => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+        <a class="btn btn-outline mb-2 dt-shipping-link" href="#/gioi-thieu?tin=${encodeURIComponent(l.id)}">Chọn tỉnh nhận hàng ${ic('arrowRight', 15)}</a>
+      </details>
     </section>`;
   }
 
   function summary(l, st, isAdmin) {
-    const { hotline, zalo_url, contact_name } = st.settings.contact;
+    const { hotline, contact_name } = st.settings.contact;
+    const zalo = zaloUrl(st.settings.contact);
     const seller = l.profiles || {};
     const shop = l.seller_type === 'SHOP';
     const sellerName = shop ? st.settings.brand.display_name || 'Shop chính chủ' : seller.full_name || 'Thành viên';
@@ -153,7 +169,13 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         </div>
       </div>
       <div class="dt-contact">
-        <a href="${esc(zalo_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo btn-lg dt-zalo-primary" id="dt-zalo-btn">${ic('zalo', 22)} Chốt Zalo ${esc(contact_name)}</a>
+        <a href="${esc(zalo)}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo btn-lg dt-zalo-primary" id="dt-zalo-btn">${ic('zalo', 22)} Nhắn Zalo ${esc(contact_name)}</a>
+        <div class="dt-quick" role="group" aria-labelledby="dt-quick-title">
+          <strong class="inline-icon-btn mb-1" id="dt-quick-title">${ic('message', 15)} Hỏi nhanh ${esc(contact_name)}</strong>
+          <div class="form-grid-2 dt-questions">${questionsFor(l).map(([label], i) => `
+            <a class="btn btn-secondary btn-sm dt-question" data-question="${i}" href="${esc(zalo)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`).join('')}
+          </div>
+        </div>
         <div class="dt-call-row">
           <a href="tel:${esc(hotline)}" class="btn btn-primary tabular" id="dt-call-btn">${ic('phone', 17)} Gọi ${esc(hotline)}</a>
           <button type="button" class="btn btn-outline" id="dt-copy-phone">${ic('copy', 15)} Copy số</button>
@@ -178,18 +200,20 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
   }
 
   function bindActions(l, st) {
-    const { hotline, zalo_url, contact_name } = st.settings.contact;
+    const { hotline, contact_name } = st.settings.contact;
+    const zalo = zaloUrl(st.settings.contact);
     const payload = buildInquiryMessage(l);
     const isFav = st.favorites.has(l.id);
     if (mobileBuyBar) mobileBuyBar.innerHTML = `
       <a class="btn btn-outline mb-call" id="mb-call-btn" href="tel:${esc(hotline)}" aria-label="Gọi ${esc(hotline)}">${ic('phone', 18)} Gọi</a>
-      <a class="btn btn-zalo mb-zalo" id="mb-zalo-btn" href="${esc(zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo', 19)} Nhắn Zalo ${esc(contact_name)}</a>
+      <a class="btn btn-zalo mb-zalo" id="mb-zalo-btn" href="${esc(zalo)}" target="_blank" rel="noopener noreferrer">${ic('zalo', 19)} Nhắn Zalo ${esc(contact_name)}</a>
       <button type="button" class="fav-btn mb-fav ${isFav ? 'active' : ''}" id="mb-fav-btn" aria-label="Lưu tin" aria-pressed="${isFav}">${ic(isFav ? 'heartFilled' : 'heart', 20)}</button>`;
     const favorites = [appEl.querySelector('#dt-fav-btn'), mobileBuyBar?.querySelector('#mb-fav-btn')].filter(Boolean);
     const toggle = async () => {
       favorites.forEach(btn => { btn.disabled = true; });
       try {
         const res = await S.toggleFavorite(l.id);
+        if (!favorites.some(btn => btn.isConnected)) return;
         if (!res.ok) {
           showToast(res.message, 'error');
           if (res.needLogin) openAuthModal('login');
@@ -203,10 +227,21 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
       } finally { favorites.forEach(btn => { btn.disabled = false; }); }
     };
     favorites.forEach(btn => btn.addEventListener('click', toggle));
+    const track = channel => {
+      try { S.trackContactClick?.(l.id, channel)?.catch?.(() => {}); } catch { /* Optional analytics. */ }
+    };
+    // Start copying in the gesture; the native link opens Zalo even if clipboard access fails.
+    appEl.querySelectorAll('[data-question]').forEach(link => {
+      const question = questionsFor(l)[link.dataset.question][1];
+      link.addEventListener('click', () => {
+        copyText(`${payload}\n${question}`, 'Đã chép sẵn câu hỏi — dán gửi Zalo nhé');
+        track('zalo');
+      });
+    });
     ['dt', 'mb'].forEach(prefix => {
-      document.getElementById(`${prefix}-call-btn`)?.addEventListener('click', () => S.trackContactClick?.(l.id, 'call'));
+      document.getElementById(`${prefix}-call-btn`)?.addEventListener('click', () => track('call'));
       document.getElementById(`${prefix}-zalo-btn`)?.addEventListener('click', () => {
-        S.trackContactClick?.(l.id, 'zalo');
+        track('zalo');
         copyText(payload, `Đã copy mã tin — dán vào Zalo ${contact_name} nhé!`);
       });
     });
@@ -241,6 +276,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         e.preventDefault();
         const fd = new FormData(e.target);
         const res = await S.submitReport({ listing_id: l.id, reason: fd.get('reason'), details: fd.get('details') });
+        if (!e.target.isConnected) return;
         if (!res.ok) return showToast(res.message, 'error');
         closeModal();
         showToast('Đã gửi báo cáo tới Admin.', 'success');
@@ -273,11 +309,12 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
   function commentRow(cm, isAdmin) {
     const anon = cm.is_anonymous;
     const author = anon ? (cm.author_name === 'Khách ẩn danh' ? cm.author_name : 'Người dùng ẩn danh') : cm.author_name || 'Thành viên';
+    const avatar = !anon && safeImage(cm.author_avatar);
     const shop = !anon && cm.author_role === 'ADMIN';
     return `<article class="comment-item ${cm.is_pinned ? 'is-pinned' : ''}">
       <div class="flex-between">
         <div class="comment-author">
-          <span class="comment-avatar ${anon ? 'anon' : ''}">${!anon && cm.author_avatar ? `<img src="${esc(cm.author_avatar)}" loading="lazy" decoding="async" alt="">` : ic('user', 14)}</span>
+          <span class="comment-avatar ${anon ? 'anon' : ''}">${avatar ? `<img src="${esc(avatar)}" loading="lazy" decoding="async" alt="">` : ic('user', 14)}</span>
           <div>
             <div class="flex-gap">
               <strong>${esc(author)}</strong>
@@ -309,7 +346,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
       wrap.innerHTML = rows.length ? rows.map(cm => commentRow(cm, isAdmin)).join('')
         : `<p class="text-muted">Chưa có bình luận nào.${form ? ' Hãy đặt câu hỏi đầu tiên!' : ''}</p>`;
       wrap.querySelectorAll('.comment-avatar img').forEach(img => {
-        const fallback = () => { img.parentElement.innerHTML = ic('user', 14); };
+        const fallback = () => { if (img.isConnected) img.parentElement.innerHTML = ic('user', 14); };
         if (img.complete && !img.naturalWidth) fallback();
         else img.addEventListener('error', fallback, { once: true });
       });
@@ -321,14 +358,14 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
       if (pin && isAdmin) {
         const res = await S.pinComment(pin.dataset.dtCmPin, pin.dataset.p !== '1');
         showToast(res.ok ? 'Đã cập nhật ghim bình luận.' : res.message, res.ok ? 'success' : 'error');
-        if (res.ok) loadComments();
+        if (res.ok && wrap.isConnected) loadComments();
       } else if (del) {
         openConfirmModal({
           title: 'Xóa bình luận?', message: 'Bình luận này sẽ bị xóa khỏi bài đăng.', confirmLabel: 'Xóa ngay', danger: true,
           onConfirm: async () => {
             const res = await S.deleteComment(del.dataset.dtCmDel);
             showToast(res.ok ? 'Đã xóa bình luận.' : res.message, res.ok ? 'success' : 'error');
-            if (res.ok) loadComments();
+            if (res.ok && wrap.isConnected) loadComments();
           }
         });
       }
@@ -340,7 +377,8 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
     const anon = form.querySelector('#dt-cm-anon');
     const updateCooldown = () => {
       const left = Math.ceil((commentCooldownUntil - Date.now()) / 1000);
-      if (btn.isConnected && left > 0 && !isAdmin) {
+      if (!btn.isConnected) return;
+      if (left > 0 && !isAdmin) {
         btn.disabled = true;
         btn.textContent = `Đợi ${left}s…`;
         commentCooldownTimer = setTimeout(updateCooldown, 1000);
@@ -359,6 +397,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
       btn.disabled = true;
       const res = await S.postComment(l.id, text, { isAnonymous });
       if (!res.ok) {
+        if (!form.isConnected) return;
         btn.disabled = false;
         showToast(res.message, 'error');
         if (res.needLogin) openAuthModal('login');
@@ -390,23 +429,24 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         </div></section>`;
       return;
     }
-    const l = st.adminListings.find(x => x.id === id) || st.myListings.find(x => x.id === id) || st.listings.find(x => x.id === id);
+    const isAdmin = st.user?.role === 'ADMIN';
+    const l = (isAdmin && st.adminListings.find(x => x.id === id))
+      || (st.user?.id && st.myListings.find(x => x.id === id && x.user_id === st.user.id))
+      || st.listings.find(x => x.id === id && ['APPROVED', 'RESERVED', 'SOLD'].includes(x.status));
     if (!l) {
-      mobileBuyBar.replaceChildren();
       if (st.error) {
+        mobileBuyBar.replaceChildren();
         appEl.innerHTML = '<section class="section container"><div class="empty-state"><h2>Chưa tải được tin đăng</h2><button type="button" class="btn btn-primary" data-retry-load>Thử lại</button></div></section>';
         return;
       }
-      appEl.innerHTML = `<section class="section"><div class="container"><div class="empty-state"><div class="emoji">${ic('bird', 30)}</div><h3>Không tìm thấy tin đăng</h3><a href="#/" class="btn btn-primary mt-2">Về trang chủ</a></div></div></section>`;
-      return;
+      return window.renderNotFound('listing');
     }
     S.incrementView(l.id);
     S.pushRecent(l.id);
-    const images = Array.isArray(l.images) ? l.images.filter(Boolean) : [];
+    const images = Array.isArray(l.images) ? l.images.map(safeImage).filter(Boolean) : [];
     const video = renderVideoMarkup(l.video_url, false);
-    const isAdmin = st.user?.role === 'ADMIN';
     const bird = l.item_type === 'BIRD';
-    const related = st.listings.filter(x => x.id !== l.id && x.item_type === l.item_type && (
+    const related = st.listings.filter(x => x.id !== l.id && x.item_type === l.item_type && ['APPROVED', 'RESERVED', 'SOLD'].includes(x.status) && (
       (l.species_id && x.species_id === l.species_id) || (l.province && x.province === l.province)
     )).slice(0, 4);
     const accessories = bird ? st.listings.filter(x => x.item_type === 'ACCESSORY' && x.status === 'APPROVED').slice(0, 4) : [];

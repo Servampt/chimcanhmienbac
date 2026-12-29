@@ -66,8 +66,9 @@
   };
 
   function icon(name, size = 18, cls = '') {
-    const body = PATHS[name] || PATHS.bird;
-    const classAttr = cls ? ` class="ic ${cls}"` : ' class="ic"';
+    const body = Object.hasOwn(PATHS, name) ? PATHS[name] : PATHS.bird;
+    const classAttr = cls && /^[\w -]+$/.test(cls) ? ` class="ic ${cls}"` : ' class="ic"';
+    size = Number(size) || 18;
     return `<svg${classAttr} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   }
 

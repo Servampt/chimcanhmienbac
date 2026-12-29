@@ -2,7 +2,7 @@
 window.CCMB_Home = function (ui) {
   const { S, appEl, feed, ic, esc, openLightbox, copyText, showToast, renderCard, bindCardActions,
     openModal, closeModal, renderSetupNotice, normalize } = ui;
-  const { image: safeImage } = window.CCMBUtil;
+  const { image: safeImage, zaloUrl } = window.CCMBUtil;
   const results = window.CCMB_Feed({ ...ui, renderHome });
   const illustrations = ['chao mao','cu gay','hut mat','vet','chich choe','bo cau','khuou','vanh khuyen',
     'hoang yen','yen hot','sao','tieu mi','son ca','hong tuoc','bach thanh','cut canh'];
@@ -10,6 +10,7 @@ window.CCMB_Home = function (ui) {
   function unmount() {
     rails?.disconnect();
     rails = null;
+    results.unmount();
   }
   const go = id => document.getElementById(id)?.scrollIntoView({ block: 'start' });
   const edit = (id, label) => `<button id="${id}" type="button" class="icon-btn edit-control" aria-label="${label}">${ic('edit', 16)}</button>`;
@@ -40,7 +41,7 @@ window.CCMB_Home = function (ui) {
           <button data-copy-num="${esc(contact.hotline)}" aria-label="Copy số" title="Copy số">${ic('copy',16)} <span>Copy số</span></button>
         </div>
         <div class="phone-actions">
-          <a class="btn btn-zalo" href="${esc(contact.zalo_url)}" target="_blank" rel="noopener noreferrer">${ic('zalo',19)} Chat Zalo ngay</a>
+          <a class="btn btn-zalo" href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo',19)} Chat Zalo ngay</a>
           <a class="btn btn-outline-light" href="tel:${esc(contact.hotline)}">${ic('phone',16)} Gọi trực tiếp</a>
         </div>
       </aside>
@@ -73,7 +74,7 @@ window.CCMB_Home = function (ui) {
       track.scrollBy({ left: Number(button.dataset.step) * (delta || track.clientWidth) });
     }));
     track.addEventListener('scroll',update,{passive:true});
-    rails.observe(track);
+    rails?.observe(track);
     update();
   }
 
@@ -103,7 +104,9 @@ window.CCMB_Home = function (ui) {
     const cards = pending ? '<div class="lcard placeholder-card" aria-hidden="true"></div>'.repeat(4) : featured.map((l,i)=>renderCard(l,'grid',i===0)).join('');
     const speciesScroll = appEl.querySelector('.species-rail .collection-track')?.scrollLeft || 0;
     unmount();
-    rails = new ResizeObserver(entries => entries.forEach(({ target }) => target.dispatchEvent(new Event('scroll'))));
+    if (window.ResizeObserver) rails = new ResizeObserver(entries => entries.forEach(({ target }) => {
+      if (target.isConnected) target.dispatchEvent(new Event('scroll'));
+    }));
     appEl.innerHTML = `<div class="container home-view">
       ${renderSetupNotice()}
       ${hero(st.settings,editing)}
@@ -130,21 +133,19 @@ window.CCMB_Home = function (ui) {
     bindFeedback();
     wireHomeExtras();
     document.getElementById('see-birds').onclick = () => {
-      Object.assign(feed,{ item_type:'BIRD', accessory_category_id:'', onlyAvailable:true });
-      results.mount();
+      results.apply({ ...feed, item_type: 'BIRD', accessory_category_id: '', onlyAvailable: true });
       go('market-feed');
     };
     document.getElementById('find-bird').onclick = () => go('bird-finder-section');
     appEl.querySelectorAll('[data-pick-sp]').forEach(btn => btn.onclick = () => {
-      feed.species_id = feed.species_id === btn.dataset.pickSp ? '' : btn.dataset.pickSp;
-      feed.item_type = feed.species_id ? 'BIRD' : '';
-      feed.accessory_category_id = '';
-      appEl.querySelectorAll('[data-pick-sp]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.pickSp === feed.species_id)));
-      results.mount();
+      const species_id = feed.species_id === btn.dataset.pickSp ? '' : btn.dataset.pickSp;
+      results.apply({ ...feed, species_id, item_type: species_id ? 'BIRD' : '', accessory_category_id: '' });
       go('market-feed');
     });
     if (!editing) return;
-    const params = { S, openModal, closeModal, showToast, rerender: renderHome };
+    const params = { S, openModal, closeModal, showToast, rerender: () => {
+      if (appEl.querySelector('.home-view')) renderHome();
+    } };
     document.getElementById('hero-inline-edit-btn').onclick = () => window.CCMBInlineEdit.openBrandQuickEdit(params);
     document.getElementById('ie-add-sp-tile').onclick = () => window.CCMBInlineEdit.openSpeciesQuickModal(params);
     appEl.querySelectorAll('[data-ie-sp]').forEach(btn => btn.onclick = () => {
@@ -163,7 +164,7 @@ window.CCMB_Home = function (ui) {
         </div>
         <div class="recent-scroll">
           ${recents.map((r) => `
-            <a href="#/tin/${esc(r.id)}" class="recent-mini">
+            <a href="#/tin/${encodeURIComponent(r.id)}" class="recent-mini">
               <div class="recent-mini-img">
                 ${safeImage(r.images?.[0]) ? `<img src="${esc(safeImage(r.images[0]))}" alt="${esc(r.title)}" loading="lazy" decoding="async" />` : ic(r.item_type === 'ACCESSORY' ? 'cage' : 'bird', 28)}
               </div>
@@ -248,7 +249,7 @@ window.CCMB_Home = function (ui) {
               </div>
               <div class="field">
                 <label for="bf-area">Khu vực nhận chim</label>
-                <input class="input" id="bf-area" list="bf-area-list" value="${esc(st.selectedProvince && st.selectedProvince !== 'Tất cả' ? st.selectedProvince : 'Hà Nội')}" placeholder="VD: Hà Nội, Hải Phòng..." />
+                <input class="input" id="bf-area" list="bf-area-list" value="${esc(feed.province === 'Tất cả' ? 'Hà Nội' : feed.province)}" placeholder="VD: Hà Nội, Hải Phòng..." />
                 <datalist id="bf-area-list">
                   ${provinces.map((p) => `<option value="${esc(p)}"></option>`).join('')}
                 </datalist>
@@ -296,7 +297,7 @@ window.CCMB_Home = function (ui) {
 
       const c = S.getState().settings.contact || {};
       const contactName = c.contact_name || 'Ms Phượng';
-      const zaloHref = window.CCMBSocial?.safeUrl(c.zalo_url || c.hotline || '0985290542') || 'https://zalo.me/0985290542';
+      const zaloHref = zaloUrl(c);
       const msg = [
         `Chào ${contactName}, mình muốn đặt tìm chim:`,
         `- Loài: ${sp}`,

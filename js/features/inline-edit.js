@@ -73,7 +73,7 @@
               <option value="MORE" ${item?.group_type === 'MORE' ? 'selected' : ''}>Hàng tag phụ</option>
             </select>
           </div>
-          <div class="field"><label>Thứ tự sắp xếp</label><input type="number" class="input" name="sort_order" value="${item?.sort_order ?? 100}" /></div>
+          <div class="field"><label>Thứ tự sắp xếp</label><input type="number" class="input" name="sort_order" value="${esc(item?.sort_order ?? 100)}" /></div>
         </div>
         <label class="checkbox-row mb-3">
           <input type="checkbox" name="is_active" ${item?.is_active !== false ? 'checked' : ''} />
@@ -150,8 +150,6 @@
       if (!neg && numVal !== null && (!Number.isFinite(numVal) || numVal < 0)) {
         return showToast('Vui lòng nhập giá hợp lệ (>= 0).', 'error');
       }
-      const btn = e.target.querySelector('button[type="submit"]');
-      btn.disabled = true;
       const patch = {
         price_negotiable: neg,
         price: neg || numVal === null || numVal === 0 ? null : Math.round(numVal)
@@ -164,8 +162,17 @@
         }
         patch.original_price = (!neg && origVal !== null && patch.price && origVal > patch.price) ? Math.round(origVal) : null;
       }
-      const res = await S.patchListing(listing.id, patch);
-      btn.disabled = false;
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      let res;
+      try {
+        res = await S.patchListing(listing.id, patch);
+      } catch {
+        return showToast('Không lưu được giá mới. Kiểm tra kết nối rồi thử lại.', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+      if (!btn.isConnected) return;
       if (!res.ok) return showToast(res.message || 'Không lưu được giá mới.', 'error');
       closeModal();
       showToast('Đã cập nhật giá bán!', 'success');

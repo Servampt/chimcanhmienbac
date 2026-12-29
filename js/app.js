@@ -17,21 +17,8 @@
   const scrollTopBtn = document.getElementById('scroll-top-btn');
   const siteHeader = document.getElementById('site-header');
 
-  const feed = {
-    q: '',
-    item_type: '',
-    species_id: '',
-    accessory_category_id: '',
-    district: '',
-    priceRange: '',
-    age_group: '',
-    gender: '',
-    seller_type: '',
-    onlyAvailable: false,
-    hasVideo: false,
-    sort: 'newest',
-    viewMode: localStorage.getItem('ccmb_view_mode') === 'list' ? 'list' : 'grid'
-  };
+  const filters = window.CCMBFilters;
+  const feed = { ...filters.defaults, province: S.getState().selectedProvince || filters.defaults.province };
   let isComposing = false;
   // Lightbox / gallery state
   let lbImages = [];
@@ -131,6 +118,7 @@
     updateLightboxView();
     lightboxBackdrop.setAttribute('aria-hidden','false');
     lightboxBackdrop.classList.add('open');
+    document.addEventListener('keydown', lightboxKeys);
     syncOverlayLock();
   }
   function stepLightbox(delta) {
@@ -142,6 +130,10 @@
     if (lightboxBackdrop.contains(document.activeElement)) document.activeElement.blur();
     lightboxBackdrop.setAttribute('aria-hidden','true');
     lightboxBackdrop.classList.remove('open');
+    document.removeEventListener('keydown', lightboxKeys);
+    lbImages = [];
+    drag = lastTap = null;
+    lightboxImg.removeAttribute('src');
     syncOverlayLock();
   }
 
@@ -193,13 +185,15 @@
     } else lastTap = { x:e.clientX, y:e.clientY, time:e.timeStamp };
   };
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !e.isComposing && !lightboxBackdrop.classList.contains('open') && modalBackdrop.classList.contains('open')) closeModal();
+  });
+  function lightboxKeys(e) {
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape') return lightboxBackdrop.classList.contains('open') ? closeLightbox() : closeModal();
-    if (!lightboxBackdrop.classList.contains('open')) return;
+    if (e.key === 'Escape') return closeLightbox();
     const keys = new Map([['ArrowLeft', () => stepLightbox(-1)], ['ArrowRight', () => stepLightbox(1)],
       ['+', zoomIn], ['=', zoomIn], ['-', zoomOut], ['0', () => setZoom(1)]]);
     if (keys.has(e.key)) { e.preventDefault(); keys.get(e.key)(); }
-  });
+  }
 
   async function copyText(text, label = 'Đã sao chép') {
     try {
@@ -214,9 +208,9 @@
       ta.value = text;
       ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      if (ok) { showToast(label, 'success'); return true; }
+      try {
+        if (document.execCommand('copy')) { showToast(label, 'success'); return true; }
+      } finally { ta.remove(); }
     } catch {}
     showToast('Không thể sao chép tự động.', 'error');
     return false;
@@ -240,8 +234,18 @@
 
   function getRoute() {
     const raw = (location.hash || '#/').slice(1);
-    const [pathPart, queryPart] = raw.split('?');
-    return { path: pathPart || '/', params: new URLSearchParams(queryPart || '') };
+    const i = raw.indexOf('?');
+    return { path: (i < 0 ? raw : raw.slice(0, i)) || '/', params: new URLSearchParams(i < 0 ? '' : raw.slice(i + 1)) };
+  }
+
+  function syncFilters() {
+    if (getRoute().path !== '/') return;
+    const hash = filters.hash(feed);
+    if (hash !== (location.hash || '#/')) history.replaceState(history.state, '', hash);
+  }
+
+  function currentProvince(st) {
+    return getRoute().path === '/' ? feed.province : st.selectedProvince;
   }
 
   function updateChrome() {
@@ -260,7 +264,7 @@
     document.getElementById('footer-brand-name').textContent = b.name || 'chimcanhmienbac';
     document.getElementById('footer-copy-brand').textContent = b.name || 'chimcanhmienbac';
     document.getElementById('footer-brand-slogan').textContent = b.slogan || '';
-    document.getElementById('header-loc-text').textContent = st.selectedProvince || 'Hà Nội';
+    document.getElementById('header-loc-text').textContent = currentProvince(st) || 'Hà Nội';
 
     const favBadge = document.getElementById('header-fav-badge');
     const favCount = st.favorites.size;
@@ -368,18 +372,21 @@
 
   function openLocationPicker() {
     const st = S.getState();
+    const selected = currentProvince(st);
     const provinces = [...new Set(st.locations.map((l) => l.province).filter(Boolean))];
     openModal(`
       <div class="modal-head"><h3>Chọn khu vực Miền Bắc</h3><button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${ic('x', 18)}</button></div>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
-        <button type="button" class="btn ${st.selectedProvince === 'Tất cả' ? 'btn-primary' : 'btn-outline'}" data-pick-prov="Tất cả">Tất cả Miền Bắc</button>
-        ${provinces.map((p) => `<button type="button" class="btn ${st.selectedProvince === p ? 'btn-primary' : 'btn-outline'}" data-pick-prov="${esc(p)}">${esc(p)}</button>`).join('')}
+        <button type="button" class="btn ${selected === 'Tất cả' ? 'btn-primary' : 'btn-outline'}" data-pick-prov="Tất cả">Tất cả Miền Bắc</button>
+        ${provinces.map((p) => `<button type="button" class="btn ${selected === p ? 'btn-primary' : 'btn-outline'}" data-pick-prov="${esc(p)}">${esc(p)}</button>`).join('')}
       </div>
     `);
     modalBox.querySelectorAll('[data-pick-prov]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        S.setProvince(btn.getAttribute('data-pick-prov'));
-        feed.district = '';
+        const province = btn.dataset.pickProv;
+        Object.assign(feed, { province, district: '' });
+        syncFilters();
+        S.setProvince(province);
         closeModal();
         render();
       });
@@ -434,14 +441,14 @@
     return normalize(query).split(' ').every(word => text.includes(word));
   }
   const ui = { S, LBL, appEl, mobileBuyBar, feed, ic, esc, showToast, openModal, closeModal, openConfirmModal,
-    openAuthModal, copyText, renderSetupNotice, openLocationPicker, openLightbox, render, normalize, matches };
+    openAuthModal, copyText, renderSetupNotice, openLocationPicker, openLightbox, render, normalize, matches, syncFilters };
   Object.assign(ui, window.CCMB_Cards(ui));
   window.CCMB_Compare.init(ui);
   ui.openMatcher = window.CCMB_Matcher(ui);
   const { renderHome, updateFeedListOnly, unmount: unmountHome, renderFeedback, bindFeedback } = window.CCMB_Home(ui);
   Object.assign(ui, { renderFeedback, bindFeedback });
   const renderDetail = window.CCMB_Detail(ui);
-  const { renderAccessories, renderProfile, renderAbout, renderCareGuides, renderContactPage, renderNotificationsView, renderFavoritesView } = window.CCMB_Pages(ui);
+  const { renderNotFound, renderAccessories, renderProfile, renderAbout, renderCareGuides, renderContactPage, renderNotificationsView, renderFavoritesView } = window.CCMB_Pages(ui);
 
   document.addEventListener('error', (event) => {
     const img = event.target;
@@ -468,6 +475,7 @@
   const searchForm = document.getElementById('header-search-form');
   const searchInput = document.getElementById('header-search-input');
   const palette = document.getElementById('suggestions');
+  searchInput.maxLength = 200;
   let options = [], active = -1, pendingAnchor = '';
 
   function closePalette() {
@@ -480,10 +488,11 @@
   }
 
   function revealHome(id) {
-    if (location.hash !== '#/' && location.hash) {
+    if (getRoute().path !== '/') {
       pendingAnchor = id;
-      location.hash = '#/';
+      location.hash = filters.hash(feed);
     } else {
+      syncFilters();
       renderHome();
       document.getElementById(id)?.scrollIntoView();
     }
@@ -501,16 +510,17 @@
       feed.species_id = item.type === 'species' ? item.row.id : '';
       feed.accessory_category_id = item.type === 'category' ? item.row.id : '';
       feed.item_type = item.type === 'species' ? 'BIRD' : 'ACCESSORY';
+      if (item.type === 'category') feed.gender = feed.age_group = '';
       searchInput.value = '';
     }
-    feed.q = searchInput.value.trim();
+    feed.q = filters.query(searchInput.value);
     revealHome('market-feed');
   }
 
   function suggest() {
     closePalette();
     const key = normalize(searchInput.value);
-    if (!key || document.activeElement !== searchInput) return;
+    if (isComposing || !key || document.activeElement !== searchInput) return;
     const st = S.getState();
     const categories = [...st.species.map(row => ({ row, type: 'species' })),
       ...st.accessoryCategories.map(row => ({ row, type: 'category' }))];
@@ -529,16 +539,19 @@
   }
 
   function onSearch(e) {
-    if (isComposing || e.isComposing) return;
-    const query = searchInput.value.trim();
+    if (isComposing || e?.isComposing) return;
+    const query = filters.query(searchInput.value);
     if (feed.q !== query) {
       feed.q = query;
-      if (getRoute().path === '/') updateFeedListOnly();
+      if (getRoute().path === '/') {
+        syncFilters();
+        updateFeedListOnly();
+      }
     }
     suggest();
   }
   searchInput.addEventListener('compositionstart', () => { isComposing = true; closePalette(); });
-  searchInput.addEventListener('compositionend', (e) => { isComposing = false; onSearch(e); });
+  searchInput.addEventListener('compositionend', () => { isComposing = false; onSearch(); });
   searchInput.addEventListener('input', onSearch);
   searchInput.addEventListener('focus', suggest);
   searchInput.addEventListener('keydown', (e) => {
@@ -572,7 +585,7 @@
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
   // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
   const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
-  const chunkUrl = name => 'js/views/' + name + '.js?v=20261229-ccmb23';
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261229-ccmb24';
   const prefetched = new Set();
   function hint(event) {
     if (navigator.connection?.saveData) return;
@@ -609,23 +622,52 @@
       document.head.append(script);
     }));
     return loading.get(name).then(mount, () => {
-      if (ticket !== revision) return;
+      if (ticket !== revision || getRoute().path !== path) return;
       appEl.innerHTML = '<div class="route-loading"><a href="#/">Về chợ chim</a><button class="btn btn-primary">Thử tải lại</button></div>';
       appEl.querySelector('button').onclick = render;
     });
   }
-  let adminLoadPromise = null;
-  function loadAdminPanel() {
-    if (window.CCMBAdmin) return Promise.resolve(window.CCMBAdmin);
-    if (adminLoadPromise) return adminLoadPromise;
-    adminLoadPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'js/features/admin-panel.js?v=20261229-ccmb23';
-      s.onload = () => resolve(window.CCMBAdmin);
-      s.onerror = () => { adminLoadPromise = null; reject(new Error('Không tải được trang quản trị.')); };
-      document.head.appendChild(s);
-    });
-    return adminLoadPromise;
+  // Editor and Studio code are never needed to browse listings. Only constants below
+  // can select a chunk, and a failed request can be retried without reloading the SPA.
+  const features = {
+    admin: 'js/features/admin-panel.js?v=20261229-ccmb24',
+    listing: 'js/features/listing.js?v=20261229-ccmb24',
+    studio: 'js/features/share-card.js?v=20261229-ccmb24'
+  };
+  function loadFeature(key) {
+    if (!loading.has(key)) loading.set(key, new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = features[key];
+      script.onload = resolve;
+      script.onerror = () => {
+        loading.delete(key);
+        script.remove();
+        reject(new Error('Không tải được tính năng. Vui lòng thử lại.'));
+      };
+      document.head.append(script);
+    }));
+    return loading.get(key);
+  }
+  const loadAdminPanel = () => loadFeature('admin').then(() => window.CCMBAdmin);
+  // Keep the same API for every entry point (cards, detail and the admin panel).
+  const studio = {};
+  for (const method of ['openShareCardModal', 'openBatch', 'openDepositSlip']) {
+    studio[method] = async options => {
+      const ticket = revision;
+      try {
+        await loadFeature('studio');
+        if (ticket !== revision || window.CCMBShareCard === studio) return;
+        await window.CCMBShareCard[method](options);
+      } catch { showToast('Không mở được Studio ảnh. Vui lòng thử lại.', 'error'); }
+    };
+  }
+  window.CCMBShareCard ??= studio;
+
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+        .catch(() => console.warn('Chưa bật được trang dự phòng khi mất mạng.'));
+    }, { once: true });
   }
 
   // ---------- Router ----------
@@ -648,16 +690,18 @@
     const { path, params } = getRoute();
     revision++;
     reels?.unmount();
-    window.CCMBListing.dispose?.();
+    window.CCMBListing?.dispose?.();
     if (path !== '/') unmountHome();
-    if (!pendingAnchor && path === '/' && params.get('species')) {
-      feed.accessory_category_id = '';
-      feed.item_type = 'BIRD';
-      feed.species_id = params.get('species');
-      if (S.getState().ready) {
-        history.replaceState(null, '', '#/');
-        requestAnimationFrame(() => document.getElementById('market-feed')?.scrollIntoView());
+    if (path === '/') {
+      const st = S.getState();
+      const state = filters.read(params, st);
+      if (!location.hash) {
+        state.province = st.selectedProvince || filters.defaults.province;
+        if (localStorage.getItem('ccmb_view_mode') === 'list') state.viewMode = 'list';
       }
+      Object.assign(feed, state);
+      if (!isComposing && searchInput.value.trim() !== feed.q) searchInput.value = feed.q;
+      if (st.ready) syncFilters();
     }
     updateChrome();
 
@@ -667,13 +711,31 @@
       if (!user) return renderGate(authError || 'Đăng nhập để tiếp tục', true);
       if (path === '/admin' && user.role !== 'ADMIN') return renderGate('Chỉ quản trị viên được vào trang này.');
     }
-    if (path === '/' || path === '') return renderHome();
+    if (path === '/') {
+      renderHome();
+      if (pendingAnchor && S.getState().ready) {
+        document.getElementById(pendingAnchor)?.scrollIntoView({ behavior: 'instant' });
+        pendingAnchor = '';
+      }
+      return;
+    }
     if (path === '/clip') return showPublicView('reels', path);
     if (path === '/cam-nang' || path.startsWith('/cam-nang/')) return showPublicView('guides', path);
     if (path === '/gioi-thieu') return renderAbout();
     if (path === '/phu-kien') return renderAccessories();
     if (path === '/kinh-nghiem') return renderCareGuides();
     if (path.startsWith('/tin/')) return renderDetail(path.replace('/tin/', ''));
+    if ((path === '/dang-tin' || path.startsWith('/sua-tin/')) && !window.CCMBListing) {
+      const ticket = revision;
+      appEl.innerHTML = '<div class="route-loading" role="status">Đang tải biểu mẫu…</div>';
+      return loadFeature('listing').then(() => {
+        if (ticket === revision && getRoute().path === path && window.CCMBListing) render();
+      }, () => {
+        if (ticket !== revision || getRoute().path !== path) return;
+        appEl.innerHTML = '<div class="route-loading"><button class="btn btn-outline">Thử tải lại biểu mẫu</button></div>';
+        appEl.querySelector('button').onclick = render;
+      });
+    }
     if (path === '/dang-tin') return window.CCMBListing.renderForm({ appEl, S, renderCard: ui.renderCard, showToast, openModal, closeModal, openAuthModal, editListing: S.consumeCloneDraft() });
     if (path.startsWith('/sua-tin/')) {
       const id = path.replace('/sua-tin/', '');
@@ -692,20 +754,21 @@
         return window.CCMBAdmin.render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
       }
       appEl.innerHTML = `<section class="section"><div class="container"><div class="card-panel" style="text-align:center;padding:32px;"><p class="text-muted" style="margin:0;">Đang tải bảng quản trị...</p></div></div></section>`;
+      const ticket = revision;
       loadAdminPanel()
         .then((adm) => {
-          if (S.getState().user?.role === 'ADMIN' && getRoute().path === '/admin' && adm) {
+          if (ticket === revision && S.getState().user?.role === 'ADMIN' && getRoute().path === '/admin' && adm) {
             adm.render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
           }
         })
         .catch((err) => {
-          if (S.getState().user?.role === 'ADMIN' && getRoute().path === '/admin') {
+          if (ticket === revision && S.getState().user?.role === 'ADMIN' && getRoute().path === '/admin') {
             appEl.innerHTML = `<section class="section"><div class="container"><div class="error-banner">${esc(err.message)}</div></div></section>`;
           }
         });
       return;
     }
-    return renderHome();
+    return renderNotFound();
   }
 
   // ---------- Global Events ----------
@@ -737,36 +800,48 @@
       closeModal();
       closeLightbox();
       modalBox.replaceChildren();
-      lightboxImg.removeAttribute('src');
-      lbImages = [];
     }
     if (changed || (needsAccount(getRoute().path) && !st.user)) render();
     else updateChrome();
   });
   let previousPath = getRoute().path;
   const primary = path => /^\/(?:$|tin\/|clip$|cam-nang(?:\/|$)|gioi-thieu$)/.test(path);
-  window.addEventListener('hashchange', () => {
+  let transition, navigation = 0;
+  window.addEventListener('hashchange', event => {
+    if (event.newURL && event.newURL !== location.href) return;
+    const ticket = ++navigation;
+    revision++; // Invalidate slow route chunks before waiting for the transition snapshot.
+    transition?.skipTransition?.();
+    transition = null;
     closePalette();
     closeModal();
     closeLightbox();
-    const path = getRoute().path;
+    const { path, params } = getRoute();
+    const hash = location.hash;
     const animate = path !== previousPath && primary(previousPath) && primary(path) &&
       document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     previousPath = path;
-    const navigate = () => {
-      if (getRoute().path !== path) return;
-      render();
-      if (pendingAnchor && path === '/') document.getElementById(pendingAnchor)?.scrollIntoView();
-      else window.scrollTo({ top: 0, behavior: 'instant' });
+    if (path !== '/') {
       pendingAnchor = '';
+      Object.assign(feed, filters.defaults, { province: S.getState().selectedProvince });
+      if (!isComposing) searchInput.value = '';
+    } else if (!pendingAnchor && filters.hash(filters.read(params)) !== '#/') pendingAnchor = 'market-feed';
+    const navigate = () => {
+      if (ticket !== navigation || location.hash !== hash) return;
+      const anchor = pendingAnchor;
+      render();
+      if (!anchor) window.scrollTo({ top: 0, behavior: 'instant' });
     };
-    if (animate) {
-      const vt = document.startViewTransition(navigate);
-      vt.ready?.catch(() => {});
-      vt.finished?.catch(() => {});
-    } else navigate();
+    if (!animate) return navigate();
+    const vt = document.startViewTransition(navigate);
+    transition = vt;
+    vt.ready?.catch(() => {});
+    vt.finished?.catch(() => {});
+    const release = () => { if (transition === vt) transition = null; };
+    vt.finished?.then(release, release);
   });
 
+  if (previousPath === '/' && filters.hash(filters.read(getRoute().params)) !== '#/') pendingAnchor = 'market-feed';
   render();
   S.init().then(() => {
     initialized = true;
