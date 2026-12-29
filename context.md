@@ -1,4 +1,4 @@
-# chimcanhmienbac · V3 Flagship
+# chimcanhmienbac · V5.5 · Light Atelier
 
 Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: https://chimcanhmienbac.vercel.app
 - Repo: https://github.com/Servampt/chimcanhmienbac · `main`, Vercel, không build step.
@@ -10,7 +10,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `index.html`: khung tĩnh, metadata, JSON-LD `PetStore`/`LocalBusiness`, header/footer, modal, lightbox zoom `2.5x`, bottom nav.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`, `content-visibility: auto`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261229-ccmb24`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb25`.
 - `js/util.js`: sanitize URL/ảnh/video, tính giảm giá `original_price` (`-X%`).
 - `js/icons.js`, `js/config.js`, `js/supabase-client.js`, `js/store.js`: icons, cấu hình, Supabase JS v2, state/Auth/CRUD/Storage/cleanup/guides/bulk.
 - `js/app.js`: hash router, `startViewTransition`, prefetch route công khai (`#/clip`, `#/cam-nang`), lightbox zoom/pan, guard, tìm kiếm IME.
@@ -39,5 +39,6 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - Xóa/thay ảnh dọn media Storage an toàn (check origin, path traversal, không xóa file đang dùng chung). Không fallback base64 ngầm.
 
 ## Kiểm tra trước phát hành
-- Chạy `node scripts/verify.mjs` (cú pháp toàn bộ JS/MJS, cache-busting, manifest, robots, headers, secret, unit test API/Storage/DOM/Filter và Chrome Headless 4 viewport).
+- Sau deploy: `node scripts/verify.mjs --live` kiểm tra phiên bản, header và HTML chia sẻ trước chuyển hướng.
+- Node ≥22, Chrome. Cài công cụ cục bộ một lần: `npm install --no-save --no-package-lock playwright-core axe-core jsqr @fontsource/be-vietnam-pro`. Chạy `node scripts/verify.mjs` (cú pháp toàn bộ JS/MJS, cache-busting, manifest, robots, headers, secret, unit test API/Storage/DOM/Filter và Chrome Headless 4 viewport).
 - Không còn số hotline cũ trong repo (chỉ Ms Phượng `0985290542`); không stage `supabase/schema_chimcanhmienbac.sql` hay `.env*`.

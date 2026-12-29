@@ -62,7 +62,7 @@ window.CCMBFilters = (() => {
 
 // Home feed: the drawer edits a private draft until the visitor applies it.
 window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, openMatcher, showToast, copyText,
-  renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker, syncFilters }) {
+  renderSetupNotice, renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker, syncFilters }) {
   const PAGE_SIZE = 20;
   const { defaults, sorts, bands, amount, inRange, hash } = window.CCMBFilters;
   const prices = Object.fromEntries(Object.entries(bands).map(([key, [label]]) => [key, label]));
@@ -299,6 +299,10 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
       </div>`.repeat(feed.viewMode === 'list' ? 3 : 4)}</div>`;
       return;
     }
+    if (st.error) {
+      wrap.innerHTML = renderSetupNotice();
+      return;
+    }
     if (!list.length) {
       wrap.innerHTML = empty(st);
       byId('empty-find-zalo-btn').onclick = () => byId('bird-finder-section')?.scrollIntoView({ block: 'center' });
@@ -329,7 +333,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     const loading = st.loading || !st.ready;
     const list = loading ? [] : filtered(feed).sort(compare);
     const count = active(feed).length;
-    byId('feed-count-text').textContent = loading ? 'Đang tải…' : `${list.length} tin`;
+    byId('feed-count-text').textContent = loading ? 'Đang tải…' : st.error ? 'Chưa tải được tin' : `${list.length} tin`;
     byId('feed-filter-btn').innerHTML = `${ic('sliders', 16)} Bộ lọc${count ? ` <b>${count}</b>` : ''}`;
     byId('fc-sort').value = feed.sort;
     root.querySelectorAll('[data-vmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vmode === feed.viewMode)));
@@ -387,7 +391,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
         const url = `${location.origin}/share?species=${encodeURIComponent(key)}`;
         copyText(url, 'Đã copy link loài — dán gửi khách qua Zalo!');
       } else if (vmode && vmode !== feed.viewMode) {
-        localStorage.setItem('ccmb_view_mode', vmode);
+        try { localStorage.setItem('ccmb_view_mode', vmode); } catch {}
         apply({ ...feed, viewMode: vmode });
       }
     };

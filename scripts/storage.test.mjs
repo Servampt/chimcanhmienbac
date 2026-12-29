@@ -57,8 +57,11 @@ function fixture(paths = [path]) {
         eq(key, value) { if (key === 'id') id = value; return query; },
         update(patch) { update = patch; return query; },
         delete() { deleting = true; return query; },
-        in() { return query; }, limit() { return query; },
-        then(resolve) { resolve({ data: rows[table] || [] }); },
+        abortSignal() { return query; }, in() { return query; }, limit() { return query; },
+        then(resolve) {
+          if (options.stall === table) return;
+          resolve(options.offline === table ? { error: { message: 'offline' } } : { data: rows[table] || [] });
+        },
         async single() {
           const row = rows[table].find(r => r.id === id);
           if (options.failWrite || !row) return { error: { message: 'not updated' } };
@@ -83,9 +86,9 @@ function fixture(paths = [path]) {
   };
   const window = {
     ccmbSb: sb, CCMB_SUPABASE_CONFIG: { url: origin },
-    CCMB_DEFAULTS: { shipping_policy: {}, species: [], accessory_categories: [], locations: [] }
+    CCMB_DEFAULTS: { contact: {hotline:'0985290542'}, shipping_policy: {}, species: [], accessory_categories: [], locations: [] }
   };
-  const context = vm.createContext({ window, URL, localStorage: { getItem: () => null } });
+  const context = vm.createContext({ window, URL, AbortController, setTimeout, clearTimeout, localStorage: { getItem: () => null } });
   vm.runInContext(source, context);
   const store = window.CCMBStore;
   const state = store.getState();
@@ -304,4 +307,25 @@ test('admin must select then confirm before deleting; an abandoned preview canno
     await modal.onConfirm();
     assert.deepEqual(f.removals, abandoned ? [] : [[path]]);
   }
+});
+
+
+test('settings and listings have separate deadlines; a retry restores the feed', async () => {
+  const { context, store, state, options, rows } = fixture();
+  context.setTimeout = (fn, ms) => setTimeout(fn, ms / 100);
+  rows.listings.push(listing('real-row'));
+  options.stall = 'site_settings';
+  await store.refreshPublicData();
+  assert.equal(state.settings.contact.hotline, '0985290542');
+  assert.equal(state.v3Ready, false);
+  assert.equal(state.listings.length, 1);
+  assert(!state.loading && state.ready && !state.error);
+  options.stall = 'listings';
+  await store.refreshPublicData();
+  assert(state.error && !state.loading && state.v3Ready);
+  options.stall = null;
+  options.offline = 'site_settings';
+  await store.refreshPublicData();
+  assert(!state.error && !state.loading && !state.v3Ready);
+  assert.equal(state.listings.length, 1);
 });

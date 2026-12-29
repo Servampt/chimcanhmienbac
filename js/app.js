@@ -195,7 +195,7 @@
     if (keys.has(e.key)) { e.preventDefault(); keys.get(e.key)(); }
   }
 
-  async function copyText(text, label = 'Đã sao chép') {
+  async function copyTextSafe(text, label = 'Đã sao chép') {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(text);
@@ -212,7 +212,14 @@
         if (document.execCommand('copy')) { showToast(label, 'success'); return true; }
       } finally { ta.remove(); }
     } catch {}
-    showToast('Không thể sao chép tự động.', 'error');
+    openModal(`<h2>Sao chép thủ công</h2><p>Nhấn giữ phần đã chọn rồi chọn Sao chép.</p>
+      <textarea class="manual-copy" readonly rows="5" aria-label="Nội dung cần sao chép"></textarea>
+      <button class="btn btn-primary" data-close-modal>Đóng</button>`);
+    const field = modalBox.querySelector('textarea');
+    field.value = text;
+    field.focus();
+    field.select();
+    field.setSelectionRange(0, field.value.length);
     return false;
   }
 
@@ -323,21 +330,14 @@
   function renderSetupNotice() {
     const st = S.getState();
     if (!st.ready) return '';
-    if (!st.live) {
-      return `
-        <div class="setup-banner mb-2">
-          <span class="inline-icon-btn">${ic('alert', 16)} <span>Chưa kết nối project Supabase MỚI của <strong>chimcanhmienbac</strong>. Danh mục hiển thị là khung mẫu — không có tin bán giả.</span></span>
-          <button type="button" class="btn btn-sm btn-outline" id="open-sb-setup-btn">Kết nối nhanh</button>
-        </div>
-      `;
-    }
     if (st.error) {
-      return `
-        <div class="error-banner mb-2">
-          <span class="inline-icon-btn">${ic('alert', 16)} <span>${esc(st.error)}</span></span>
-          <button type="button" class="btn btn-sm btn-outline" data-retry-load>Thử lại</button>
-        </div>
-      `;
+      const contact = st.settings.contact;
+      return `<div class="setup-banner mb-2" role="alert">
+        <span>${esc(st.error)}</span><div class="flex-gap">
+          ${!st.live && ['localhost','127.0.0.1'].includes(location.hostname) ? '<button class="btn btn-outline" id="open-sb-setup-btn">Cấu hình Supabase</button>' : ''}
+          <button type="button" class="btn btn-outline" data-retry-load>Thử tải lại</button>
+          <a class="btn btn-zalo" target="_blank" rel="noopener noreferrer" href="${esc(window.CCMBUtil.zaloUrl(contact))}">Nhắn Zalo ${esc(contact.contact_name)} · ${esc(contact.hotline)}</a>
+        </div></div>`;
     }
     return '';
   }
@@ -441,13 +441,22 @@
     return normalize(query).split(' ').every(word => text.includes(word));
   }
   const ui = { S, LBL, appEl, mobileBuyBar, feed, ic, esc, showToast, openModal, closeModal, openConfirmModal,
-    openAuthModal, copyText, renderSetupNotice, openLocationPicker, openLightbox, render, normalize, matches, syncFilters };
+    openAuthModal, copyText: copyTextSafe, renderSetupNotice, openLocationPicker, openLightbox, render, normalize, matches, syncFilters };
   Object.assign(ui, window.CCMB_Cards(ui));
   window.CCMB_Compare.init(ui);
-  ui.openMatcher = window.CCMB_Matcher(ui);
-  const { renderHome, updateFeedListOnly, unmount: unmountHome, renderFeedback, bindFeedback } = window.CCMB_Home(ui);
-  Object.assign(ui, { renderFeedback, bindFeedback });
-  const renderDetail = window.CCMB_Detail(ui);
+  let matcher;
+  ui.openMatcher = async () => {
+    const ticket = revision;
+    try {
+      await loadFeature('matcher');
+      if (ticket !== revision) return;
+      matcher ??= window.CCMB_Matcher(ui);
+      matcher();
+    } catch { showToast('Chưa tải được trợ lý. Vui lòng thử lại.', 'error'); }
+  };
+  const { renderHome, updateFeedListOnly, unmount: unmountHome, renderFeedback, bindFeedback, renderRecentSection } = window.CCMB_Home(ui);
+  Object.assign(ui, { renderFeedback, bindFeedback, renderRecentSection });
+  let renderDetail;
   const { renderNotFound, renderAccessories, renderProfile, renderAbout, renderCareGuides, renderContactPage, renderNotificationsView, renderFavoritesView } = window.CCMB_Pages(ui);
 
   document.addEventListener('error', (event) => {
@@ -469,7 +478,13 @@
   }, true);
   appEl.addEventListener('click', async e => {
     if (e.target.closest('#open-sb-setup-btn')) openSupabaseConnectModal();
-    if (e.target.closest('[data-retry-load]')) { await S.refresh(); render(); }
+    const retry = e.target.closest('[data-retry-load]');
+    if (!retry) return;
+    if (!S.getState().live) return location.reload();
+    retry.disabled = true;
+    retry.textContent = 'Đang tải…';
+    await S.refreshPublicData();
+    if (retry.isConnected) render();
   });
 
   const searchForm = document.getElementById('header-search-form');
@@ -498,10 +513,28 @@
     }
   }
 
+  const historyKey = 'ccmb_search_history';
+  let terms = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(historyKey));
+    if (Array.isArray(saved)) terms = saved.filter(t => typeof t === 'string' && t.trim() && t.length <= 200).slice(0, 5);
+  } catch {}
+
   function choose(index) {
     const item = options[index];
     closePalette();
     searchInput.blur();
+    if (item?.type === 'clear') {
+      terms = [];
+      try { localStorage.removeItem(historyKey); } catch {}
+      return;
+    }
+    if (item?.type === 'recent') searchInput.value = item.term;
+    const term = filters.query(searchInput.value).trim();
+    if (term) {
+      terms = [term, ...terms.filter(t => normalize(t) !== normalize(term))].slice(0, 5);
+      try { localStorage.setItem(historyKey, JSON.stringify(terms)); } catch {}
+    }
     if (item?.type === 'listing') {
       location.hash = '#/tin/' + encodeURIComponent(item.row.id);
       return;
@@ -520,17 +553,22 @@
   function suggest() {
     closePalette();
     const key = normalize(searchInput.value);
-    if (isComposing || !key || document.activeElement !== searchInput) return;
-    const st = S.getState();
-    const categories = [...st.species.map(row => ({ row, type: 'species' })),
-      ...st.accessoryCategories.map(row => ({ row, type: 'category' }))];
-    options = categories.filter(({ row }) => row.is_active !== false && normalize(row.name).includes(key)).slice(0,5);
-    options.push(...st.listings.filter(l => matches(l,key)).slice(0,5).map(row => ({ row, type: 'listing' })), { type: 'all' });
-    palette.innerHTML = options.map(({ row, type }, i) => {
+    if (isComposing || document.activeElement !== searchInput) return;
+    if (!key) {
+      if (!terms.length) return;
+      options = [...terms.map(term => ({ type: 'recent', term })), { type: 'clear' }];
+    } else {
+      const st = S.getState();
+      const categories = [...st.species.map(row => ({ row, type: 'species' })),
+        ...st.accessoryCategories.map(row => ({ row, type: 'category' }))];
+      options = categories.filter(({ row }) => row.is_active !== false && normalize(row.name).includes(key)).slice(0,5);
+      options.push(...st.listings.filter(l => matches(l,key)).slice(0,5).map(row => ({ row, type: 'listing' })), { type: 'all' });
+    }
+    palette.innerHTML = options.map(({ row, type, term }, i) => {
       const photo = window.CCMBUtil.image(row?.images?.[0] || row?.image_url);
       return `<div id="suggest-${i}" role="option" aria-selected="false" data-option="${i}">
-        ${photo ? `<img decoding="async" src="${esc(photo)}" alt="">` : ic(type === 'category' ? 'cage' : type === 'all' ? 'search' : 'bird', 19)}
-        <span>${esc(row?.title || row?.name || 'Xem tất cả kết quả')}</span>
+        ${photo ? `<img decoding="async" src="${esc(photo)}" alt="">` : ic(type === 'category' ? 'cage' : ['all', 'recent', 'clear'].includes(type) ? 'search' : 'bird', 19)}
+        <span>${esc(term || row?.title || row?.name || (type === 'clear' ? 'Xóa lịch sử tìm kiếm' : 'Xem tất cả kết quả'))}</span>
         ${type === 'listing' ? `<strong>${esc(S.formatVND(row.price, row.price_negotiable))}</strong>` : ic('arrowRight', 15)}
       </div>`;
     }).join('');
@@ -556,7 +594,13 @@
   searchInput.addEventListener('focus', suggest);
   searchInput.addEventListener('keydown', (e) => {
     if (isComposing || e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Escape') { e.preventDefault(); closePalette(); searchInput.blur(); return; }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (palette.hidden && searchInput.value) { searchInput.value = ''; onSearch(); }
+      else if (palette.hidden) searchInput.blur();
+      closePalette();
+      return;
+    }
     if (e.key === 'Enter') { e.preventDefault(); choose(active); return; }
     if (!options.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
     e.preventDefault();
@@ -585,7 +629,7 @@
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
   // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
   const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
-  const chunkUrl = name => 'js/views/' + name + '.js?v=20261229-ccmb24';
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb25';
   const prefetched = new Set();
   function hint(event) {
     if (navigator.connection?.saveData) return;
@@ -609,8 +653,13 @@
         reels ??= window.CCMB_Reels(ui);
         return reels.render();
       }
-      guides ??= window.CCMB_Guides(ui);
-      return guides(path.slice('/cam-nang/'.length));
+      appEl.innerHTML = '<div class="route-loading" role="status">Đang tải cẩm nang…</div>';
+      if (!S.getState().ready) return;
+      return S.ensureGuides().then(() => {
+        if (ticket !== revision || getRoute().path !== path) return;
+        guides ??= window.CCMB_Guides(ui);
+        return guides(path.slice('/cam-nang/'.length));
+      });
     }
     if (name === 'reels' ? window.CCMB_Reels : window.CCMB_Guides) return mount();
     appEl.innerHTML = '<div class="route-loading" role="status">Đang tải…</div>';
@@ -630,9 +679,11 @@
   // Editor and Studio code are never needed to browse listings. Only constants below
   // can select a chunk, and a failed request can be retried without reloading the SPA.
   const features = {
-    admin: 'js/features/admin-panel.js?v=20261229-ccmb24',
-    listing: 'js/features/listing.js?v=20261229-ccmb24',
-    studio: 'js/features/share-card.js?v=20261229-ccmb24'
+    matcher: 'js/features/matcher.js?v=20261230-ccmb25',
+    detail: 'js/views/detail.js?v=20261230-ccmb25',
+    admin: 'js/features/admin-panel.js?v=20261230-ccmb25',
+    listing: 'js/features/listing.js?v=20261230-ccmb25',
+    studio: 'js/features/share-card.js?v=20261230-ccmb25'
   };
   function loadFeature(key) {
     if (!loading.has(key)) loading.set(key, new Promise((resolve, reject) => {
@@ -697,7 +748,7 @@
       const state = filters.read(params, st);
       if (!location.hash) {
         state.province = st.selectedProvince || filters.defaults.province;
-        if (localStorage.getItem('ccmb_view_mode') === 'list') state.viewMode = 'list';
+        try { if (localStorage.getItem('ccmb_view_mode') === 'list') state.viewMode = 'list'; } catch {}
       }
       Object.assign(feed, state);
       if (!isComposing && searchInput.value.trim() !== feed.q) searchInput.value = feed.q;
@@ -724,7 +775,21 @@
     if (path === '/gioi-thieu') return renderAbout();
     if (path === '/phu-kien') return renderAccessories();
     if (path === '/kinh-nghiem') return renderCareGuides();
-    if (path.startsWith('/tin/')) return renderDetail(path.replace('/tin/', ''));
+    if (path.startsWith('/tin/')) {
+      if (!window.CCMB_Detail) {
+        const ticket = revision;
+        appEl.innerHTML = '<div class="route-loading" role="status">Đang tải tin…</div>';
+        return loadFeature('detail').then(() => {
+          if (ticket === revision && getRoute().path === path) render();
+        }, () => {
+          if (ticket !== revision) return;
+          appEl.innerHTML = '<div class="route-loading"><button class="btn btn-outline">Thử tải lại</button></div>';
+          appEl.querySelector('button').onclick = render;
+        });
+      }
+      renderDetail ??= window.CCMB_Detail(ui);
+      return renderDetail(path.slice(5));
+    }
     if ((path === '/dang-tin' || path.startsWith('/sua-tin/')) && !window.CCMBListing) {
       const ticket = revision;
       appEl.innerHTML = '<div class="route-loading" role="status">Đang tải biểu mẫu…</div>';
@@ -784,7 +849,7 @@
   });
   document.getElementById('footer-refresh-btn').addEventListener('click', async () => {
     await S.refresh();
-    showToast('Đã làm mới dữ liệu.');
+    if (!S.getState().error) showToast('Đã làm mới dữ liệu.');
     render();
   });
 
@@ -848,7 +913,7 @@
     if (document.activeElement === searchInput) suggest();
     if (needsAccount(getRoute().path)) return render();
     const tag = document.activeElement?.tagName;
-    if (getRoute().path !== '/' && (modalBackdrop.classList.contains('open') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag))) {
+    if (!appEl.querySelector('.route-loading,.dt-loading-path') && getRoute().path !== '/' && (modalBackdrop.classList.contains('open') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag))) {
       updateChrome();
       return;
     }

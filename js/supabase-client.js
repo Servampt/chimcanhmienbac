@@ -14,6 +14,18 @@
     return el ? String(el.getAttribute('content') || '').trim() : '';
   }
 
+  // The external font sheet must not block the first paint.
+  document.getElementById('shop-fonts').media = 'all';
+  const sdk = document.getElementById('supabase-sdk');
+  function sdkReady(signal) {
+    if (window.supabase?.createClient) return Promise.resolve(true);
+    return new Promise(resolve => {
+      sdk.addEventListener('load', () => resolve(true), { once: true, signal });
+      sdk.addEventListener('error', () => resolve(false), { once: true, signal });
+      signal.addEventListener('abort', () => resolve(false), { once: true });
+    });
+  }
+
   let savedCfg = {};
   try {
     savedCfg = JSON.parse(localStorage.getItem('ccmb_supabase_cfg') || '{}') || {};
@@ -45,14 +57,23 @@
   // Tự động lấy public config từ Vercel serverless nếu chưa có sẵn ở client
   window.ccmbLoadSupabaseAsync = async function () {
     if (window.ccmbSb) return window.ccmbSb;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetch('/api/public-config', { cache: 'no-store' });
-      if (!res.ok) return null;
-      const cfg = await res.json();
+      const [loaded, cfg] = await Promise.all([
+        sdkReady(signal),
+        initUrl && initKey ? { url: initUrl, key: initKey }
+          : fetch('/api/public-config', { cache: 'no-store', signal }).then(res => res.ok ? res.json() : null)
+      ]);
+      if (!loaded) return null;
       if (cfg && cfg.url && cfg.key) {
         return createClientIfValid(String(cfg.url).trim(), String(cfg.key).trim());
       }
-    } catch {}
+    } catch {} finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
     return null;
   };
 })();

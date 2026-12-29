@@ -81,6 +81,12 @@
     ctx.restore();
   }
 
+  // Some in-app browsers deny storage even for reads.
+  const storage = {
+    getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
+    setItem(key, value) { try { localStorage.setItem(key, value); } catch {} },
+    removeItem(key) { try { localStorage.removeItem(key); } catch {} }
+  };
   const state = {
     live: Boolean(sb),
     ready: false,
@@ -91,8 +97,8 @@
     authReady: false,
     authError: '',
     user: null,
-    selectedProvince: localStorage.getItem('ccmb_province') || 'Hà Nội',
-    inlineEdit: localStorage.getItem('ccmb_inline_edit') === '1',
+    selectedProvince: storage.getItem('ccmb_province') || 'Hà Nội',
+    inlineEdit: storage.getItem('ccmb_inline_edit') === '1',
     settings: {
       brand: Object.assign({}, DEF.brand),
       contact: Object.assign({}, DEF.contact),
@@ -166,73 +172,105 @@
     return new Date(iso).toLocaleDateString('vi-VN');
   }
 
+  // Bound thenables as well as fetch: an SDK waiting for auth may not reach fetch at all.
+  async function publicRead(build, timeout = 8000) {
+    const controller = new AbortController();
+    let timer;
+    try {
+      const deadline = new Promise(resolve => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve({ error: { message: 'Hết thời gian chờ' } });
+        }, timeout);
+      });
+      const query = build(controller.signal);
+      return await Promise.race([query.abortSignal ? query.abortSignal(controller.signal) : query, deadline]);
+    } catch (error) { return { error }; }
+    finally { clearTimeout(timer); }
+  }
+
+  let publicVersion = 0;
+  let guideRequest;
+  async function ensureGuides() {
+    if (!sb || !state.v3Ready || state.guides.length) return;
+    if (guideRequest) return guideRequest;
+    const version = publicVersion;
+    guideRequest = publicRead(() => sb.from('care_guides')
+      .select('id,slug,title,summary,content,cover_image,category,related_species_id,is_published,created_at,updated_at')
+      .eq('is_published', true).order('created_at', { ascending: false }).limit(100))
+      .then(({ data, error }) => {
+        if (version !== publicVersion) return;
+        if (!error && Array.isArray(data)) state.guides = data;
+        else guideRequest = null;
+      });
+    return guideRequest;
+  }
+
   async function refreshPublicData() {
-    if (!sb) {
-      state.loading = false;
-      state.ready = true;
-      emit();
-      return;
-    }
+    if (!sb) return;
+    const version = ++publicVersion;
     state.loading = true;
     state.error = null;
     try {
-      // Đọc site_settings trước để biết cờ v3_flagship trước khi truy vấn cột/bảng V3.
-      const setRes = await sb.from('site_settings').select('key,value');
-      let v3Enabled = false;
-      if (!setRes.error && Array.isArray(setRes.data)) {
-        setRes.data.forEach((row) => {
-          if (row.key === 'brand' && row.value) state.settings.brand = Object.assign({}, DEF.brand, row.value);
-          if (row.key === 'contact' && row.value) state.settings.contact = shopContact(row.value);
-          if (row.key === 'posting' && row.value) state.settings.posting = Object.assign({}, DEF.posting, row.value);
-          if (row.key === 'shipping_policy' && row.value) state.settings.shipping_policy = Object.assign({}, DEF.shipping_policy, row.value);
-          if (row.key === 'v3_flagship' && row.value === true) v3Enabled = true;
-        });
+      const settings = publicRead(() => sb.from('site_settings').select('key,value')).then(({data, error}) => {
+        if (version !== publicVersion) return;
+        const values = new Map(!error && Array.isArray(data) ? data.filter(Boolean).map(r => [r.key, r.value]) : []);
+        for (const key of ['brand', 'posting', 'shipping_policy']) state.settings[key] = { ...DEF[key], ...values.get(key) };
+        state.settings.contact = shopContact(values.get('contact'));
+        state.v3Ready = values.get('v3_flagship') === true;
         applyAccentColor();
+      });
+      const catalog = [
+        publicRead(() => sb.from('species').select('id,name,slug,image_url,emoji,group_type,is_active,sort_order').order('sort_order')),
+        publicRead(() => sb.from('accessory_categories').select('id,name,slug,icon,is_active,sort_order').order('sort_order')),
+        publicRead(() => sb.from('locations').select('id,province,district,is_featured,sort_order').order('sort_order')),
+        publicRead(() => sb.from('customer_feedbacks').select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at')
+          .eq('is_visible', true).order('sort_order').order('created_at', { ascending: false }).limit(24))
+      ];
+      // Give the version flag a short head start. A stalled settings request must not
+      // consume the listings budget. Never request optional columns without the flag.
+      let compatible;
+      const listings = publicRead(async signal => {
+        let timer;
+        await Promise.race([settings, new Promise(resolve => { timer = setTimeout(resolve, 400); })]);
+        clearTimeout(timer);
+        const query = cols => sb.from('listings').select(cols).in('status', ['APPROVED', 'RESERVED', 'SOLD'])
+          .order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200).abortSignal(signal);
+        const extended = state.v3Ready;
+        const result = await selectListingsWithFallback(query);
+        if (!result.error && Array.isArray(result.data)) compatible = result;
+        await settings;
+        if (signal.aborted || version !== publicVersion || extended || !state.v3Ready || result.error) return result;
+        // A late flag can enrich a successful compatibility read, but not discard it.
+        const enriched = await selectListingsWithFallback(query);
+        return enriched.error ? result : enriched;
+      });
+      const [, response, species, accessories, locations, feedback] = await Promise.all([settings, listings, ...catalog]);
+      if (version !== publicVersion) return;
+      for (const [key, result] of Object.entries({species, accessoryCategories: accessories, locations})) {
+        if (!result.error && Array.isArray(result.data) && result.data.length) state[key] = result.data;
       }
-      state.v3Ready = v3Enabled;
-
-      const [spRes, acRes, locRes, listRes, fbRes, guideRes] = await Promise.all([
-        sb.from('species').select('id,name,slug,image_url,emoji,group_type,is_active,sort_order').order('sort_order', { ascending: true }),
-        sb.from('accessory_categories').select('id,name,slug,icon,is_active,sort_order').order('sort_order', { ascending: true }),
-        sb.from('locations').select('id,province,district,is_featured,sort_order').order('sort_order', { ascending: true }),
-        selectListingsWithFallback((cols) => sb.from('listings').select(cols).in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200)),
-        sb.from('customer_feedbacks').select('id,image_url,caption,customer_area,species_name,delivered_at,is_visible,sort_order,created_at').eq('is_visible', true).order('sort_order', { ascending: true }).order('created_at', { ascending: false }).limit(24),
-        v3Enabled
-          ? sb.from('care_guides').select('id,slug,title,summary,content,cover_image,category,related_species_id,is_published,created_at,updated_at').eq('is_published', true).order('created_at', { ascending: false }).limit(100)
-          : Promise.resolve({ data: [], error: null })
-      ]);
-
-      state.guides = (!guideRes.error && Array.isArray(guideRes.data)) ? guideRes.data : [];
-
-      if (!fbRes.error && Array.isArray(fbRes.data)) {
-        state.feedbacksReady = true;
-        state.feedbacks = fbRes.data.filter((item) => item.image_url?.trim());
-      } else {
-        state.feedbacksReady = false;
-        state.feedbacks = [];
-      }
-
-      if (listRes.error) {
-        if (String(listRes.error.message || '').includes('does not exist') || listRes.error.code === '42P01') {
-          state.schemaReady = false;
-          state.error = 'Chưa chạy file supabase/schema_chimcanhmienbac.sql trên project Supabase mới.';
-        } else {
-          state.error = listRes.error.message;
-        }
+      state.feedbacksReady = !feedback.error && Array.isArray(feedback.data);
+      state.feedbacks = state.feedbacksReady ? feedback.data.filter(item => item.image_url?.trim()) : [];
+      state.guides = [];
+      guideRequest = null;
+      const list = response.error && compatible ? compatible : response;
+      if (list.error || !Array.isArray(list.data)) {
+        if (list.error?.code === '42P01') state.schemaReady = false;
+        state.error = 'Chưa tải được danh sách tin. Vui lòng kiểm tra kết nối.';
       } else {
         state.schemaReady = true;
-        state.listings = Array.isArray(listRes.data) ? listRes.data : [];
+        state.listings = list.data;
       }
-
-      if (!spRes.error && Array.isArray(spRes.data) && spRes.data.length) state.species = spRes.data;
-      if (!acRes.error && Array.isArray(acRes.data) && acRes.data.length) state.accessoryCategories = acRes.data;
-      if (!locRes.error && Array.isArray(locRes.data) && locRes.data.length) state.locations = locRes.data;
-    } catch (err) {
-      state.error = err.message || 'Không thể kết nối Supabase.';
+    } catch {
+      if (version === publicVersion) state.error = 'Chưa tải được dữ liệu. Vui lòng thử lại.';
+    } finally {
+      if (version === publicVersion) {
+        state.loading = false;
+        state.ready = true;
+        emit();
+      }
     }
-    state.loading = false;
-    state.ready = true;
-    emit();
   }
 
   // Invalidate all outstanding private reads when the identity or role changes.
@@ -254,7 +292,7 @@
     authVersion++;
     pendingSession = null;
     clearPrivateData();
-    localStorage.removeItem('ccmb_inline_edit');
+    storage.removeItem('ccmb_inline_edit');
     state.authReady = true;
     state.authError = message;
     emit();
@@ -295,12 +333,12 @@
     state.notifications = Array.isArray(notiRes.data) ? notiRes.data : [];
 
     if (state.user.role === 'ADMIN') {
-      state.inlineEdit = localStorage.getItem('ccmb_inline_edit') === '1';
+      state.inlineEdit = storage.getItem('ccmb_inline_edit') === '1';
       await refreshAdminData();
       if (stale()) return;
     } else {
       state.inlineEdit = false;
-      localStorage.setItem('ccmb_inline_edit', '0');
+      storage.setItem('ccmb_inline_edit', '0');
     }
     state.authReady = true;
     state.authError = '';
@@ -378,17 +416,13 @@
     if (!sb) {
       state.ready = true;
       state.loading = false;
+      state.error = 'Chưa kết nối được với cửa hàng.';
       endSession();
       return;
     }
     // onAuthStateChange runs under the SDK lock. Never await a Supabase call inside it.
-    const initialAuth = new Promise((resolve) => {
-      sb.auth.onAuthStateChange((event, session) => {
-        const ready = syncSession(session);
-        if (event === 'INITIAL_SESSION') resolve(ready);
-      });
-    });
-    await Promise.all([refreshPublicData(), initialAuth]);
+    sb.auth.onAuthStateChange((_event, session) => { syncSession(session); });
+    await refreshPublicData();
   }
 
   function syncSession(session, force = false) {
@@ -402,7 +436,7 @@
 
     const version = ++authVersion;
     if (state.user?.id !== session.user.id) {
-      if (state.user) localStorage.removeItem('ccmb_inline_edit');
+      if (state.user) storage.removeItem('ccmb_inline_edit');
       clearPrivateData();
       state.authReady = false;
       state.authError = '';
@@ -1337,14 +1371,14 @@
 
   function setProvince(prov) {
     state.selectedProvince = prov || 'Hà Nội';
-    localStorage.setItem('ccmb_province', state.selectedProvince);
+    storage.setItem('ccmb_province', state.selectedProvince);
     emit();
   }
 
   function toggleInlineEdit() {
     if (state.user?.role !== 'ADMIN') return false;
     state.inlineEdit = !state.inlineEdit;
-    localStorage.setItem('ccmb_inline_edit', state.inlineEdit ? '1' : '0');
+    storage.setItem('ccmb_inline_edit', state.inlineEdit ? '1' : '0');
     emit();
     return state.inlineEdit;
   }
@@ -1352,22 +1386,26 @@
   // Recently viewed listings (localStorage, max 8)
   function loadRecentIds() {
     try {
-      const raw = JSON.parse(localStorage.getItem('ccmb_recent_ids') || '[]');
+      const raw = JSON.parse(storage.getItem('ccmb_recent_ids') || '[]');
       return Array.isArray(raw) ? raw.filter(Boolean).slice(0, 8) : [];
     } catch {
       return [];
     }
   }
 
+  function recentListing(id) {
+    return state.listings.find(l => l.id === id && ['APPROVED', 'RESERVED'].includes(l.status));
+  }
+
   function pushRecent(id) {
-    if (!id) return;
+    if (!id || !recentListing(id)) return;
     const next = [id, ...loadRecentIds().filter((x) => x !== id)].slice(0, 8);
-    try { localStorage.setItem('ccmb_recent_ids', JSON.stringify(next)); } catch {}
+    storage.setItem('ccmb_recent_ids', JSON.stringify(next));
   }
 
   function getRecentListings() {
     return loadRecentIds()
-      .map((id) => state.listings.find((l) => l.id === id))
+      .map(recentListing)
       .filter(Boolean);
   }
 
@@ -1414,7 +1452,7 @@
   window.CCMBStore = {
     getState: () => state,
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
-    init,
+    init, ensureGuides, refreshPublicData,
     revalidateSession,
     refresh: async () => { await Promise.all([refreshPublicData(), revalidateSession()]); },
     refreshAdminData,

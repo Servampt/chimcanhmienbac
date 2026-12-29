@@ -1,7 +1,7 @@
 // Home owns the merchandising rails. The feed owns a separate, replaceable DOM subtree.
 window.CCMB_Home = function (ui) {
   const { S, appEl, feed, ic, esc, openLightbox, copyText, showToast, renderCard, bindCardActions,
-    openModal, closeModal, renderSetupNotice, normalize } = ui;
+    openModal, closeModal, normalize } = ui;
   const { image: safeImage, zaloUrl } = window.CCMBUtil;
   const results = window.CCMB_Feed({ ...ui, renderHome });
   const illustrations = ['chao mao','cu gay','hut mat','vet','chich choe','bo cau','khuou','vanh khuyen',
@@ -98,7 +98,7 @@ window.CCMB_Home = function (ui) {
   function renderHome() {
     const st = S.getState();
     const editing = st.user?.role === 'ADMIN' && st.inlineEdit;
-    const featured = st.listings.filter(l => l.is_pinned || (l.seller_type === 'SHOP' && l.status !== 'SOLD')).slice(0,10);
+    const featured = st.error ? [] : st.listings.filter(l => l.is_pinned || (l.seller_type === 'SHOP' && l.status !== 'SOLD')).slice(0,10);
     const accessories = st.listings.filter(l=>l.item_type === 'ACCESSORY').slice(0,8);
     const pending = !st.ready;
     const cards = pending ? '<div class="lcard placeholder-card" aria-hidden="true"></div>'.repeat(4) : featured.map((l,i)=>renderCard(l,'grid',i===0)).join('');
@@ -108,7 +108,6 @@ window.CCMB_Home = function (ui) {
       if (target.isConnected) target.dispatchEvent(new Event('scroll'));
     }));
     appEl.innerHTML = `<div class="container home-view">
-      ${renderSetupNotice()}
       ${hero(st.settings,editing)}
       <nav class="discover" aria-label="Khám phá">
         <button type="button" id="open-matcher">${ic('sparkles',21)} <span>Trợ lý chọn chim<small>Gợi ý theo 3 tiêu chí</small></span>${ic('arrowRight',17)}</button>
@@ -154,13 +153,13 @@ window.CCMB_Home = function (ui) {
     });
   }
 
-  function renderRecentSection() {
-    const recents = S.getRecentListings();
-    if (recents.length < 2) return '';
+  function renderRecentSection(excludeId) {
+    const recents = S.getRecentListings().filter(l => l.id !== excludeId);
+    if (!recents.length) return '';
     return `
       <section class="recent-section">
         <div class="section-head" style="margin-bottom:8px;">
-          <h3 style="margin:0;font-size:1.05rem;">Đã xem gần đây (${recents.length})</h3>
+          <h3 style="margin:0;font-size:1.05rem;">Tin bạn vừa xem (${recents.length})</h3>
         </div>
         <div class="recent-scroll">
           ${recents.map((r) => `
@@ -310,5 +309,5 @@ window.CCMB_Home = function (ui) {
       window.open(zaloHref, '_blank', 'noopener,noreferrer');
     });
   }
-  return { renderHome, renderFeedback: renderDeliveryFeedbacksSection, bindFeedback, updateFeedListOnly: results.update, unmount };
+  return { renderHome, renderRecentSection, renderFeedback: renderDeliveryFeedbacksSection, bindFeedback, updateFeedListOnly: results.update, unmount };
 };

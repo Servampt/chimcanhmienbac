@@ -33,8 +33,8 @@
   <link rel="preload" href="assets/atelier.webp" as="image" type="image/webp" fetchpriority="high" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261229-ccmb24" />
+  <link id="shop-fonts" media="print" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=20261230-ccmb25" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -113,7 +113,26 @@
     </div></nav>
   </header>
 
-  <main id="app" class="site-main" tabindex="-1"></main>
+  <main id="app" class="site-main" tabindex="-1">
+    <div class="container home-view" id="boot-home">
+      <section class="atelier" aria-label="Chim cảnh Miền Bắc">
+        <div class="atelier-story">
+          <img class="atelier-art" src="assets/atelier.webp" width="640" height="400" alt="" fetchpriority="high">
+          <div class="atelier-copy">
+            <span class="eyebrow">Mua bán &amp; giao lưu</span>
+            <h1>Chim cảnh <em>Miền Bắc</em></h1>
+            <p>Xem chim trực tiếp, quay video rõ ràng, hỗ trợ gửi xe khách toàn Miền Bắc.</p>
+            <div class="hero-actions" role="status">Đang tải tin đăng…</div>
+          </div>
+        </div>
+        <aside class="concierge">
+          <div class="concierge-title"><strong>Ms Phượng</strong></div>
+          <div class="phone-row"><a href="tel:0985290542">0985290542</a></div>
+          <div class="phone-actions"><a class="btn btn-zalo" href="https://zalo.me/0985290542">Chat Zalo ngay</a></div>
+        </aside>
+      </section>
+    </div>
+  </main>
 
   <footer class="site-footer" id="site-footer">
     <div class="container">
@@ -223,23 +242,21 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Supabase JS SDK -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0" defer></script>
+  <script id="supabase-sdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0" async></script>
   <!-- App Modules -->
-  <script src="js/icons.js?v=20261229-ccmb24" defer></script>
-  <script src="js/config.js?v=20261229-ccmb24" defer></script>
-  <script src="js/supabase-client.js?v=20261229-ccmb24" defer></script>
-  <script src="js/util.js?v=20261229-ccmb24" defer></script>
-  <script src="js/features/matcher.js?v=20261229-ccmb24" defer></script>
-  <script src="js/store.js?v=20261229-ccmb24" defer></script>
-  <script src="js/features/social.js?v=20261229-ccmb24" defer></script>
-  <script src="js/features/qr.js?v=20261229-ccmb24" defer></script>
-  <script src="js/features/inline-edit.js?v=20261229-ccmb24" defer></script>
-  <script src="js/features/compare.js?v=20261229-ccmb24" defer></script>
-  <script src="js/features/cards.js?v=20261229-ccmb24" defer></script>
-  <script src="js/views/feed.js?v=20261229-ccmb24" defer></script>
-  <script src="js/views/home.js?v=20261229-ccmb24" defer></script>
-  <script src="js/views/detail.js?v=20261229-ccmb24" defer></script>
-  <script src="js/views/pages.js?v=20261229-ccmb24" defer></script>
-  <script src="js/app.js?v=20261229-ccmb24" defer></script>
+  <script src="js/icons.js?v=20261230-ccmb25" defer></script>
+  <script src="js/config.js?v=20261230-ccmb25" defer></script>
+  <script src="js/supabase-client.js?v=20261230-ccmb25" defer></script>
+  <script src="js/util.js?v=20261230-ccmb25" defer></script>
+  <script src="js/store.js?v=20261230-ccmb25" defer></script>
+  <script src="js/features/social.js?v=20261230-ccmb25" defer></script>
+  <script src="js/features/qr.js?v=20261230-ccmb25" defer></script>
+  <script src="js/features/inline-edit.js?v=20261230-ccmb25" defer></script>
+  <script src="js/features/compare.js?v=20261230-ccmb25" defer></script>
+  <script src="js/features/cards.js?v=20261230-ccmb25" defer></script>
+  <script src="js/views/feed.js?v=20261230-ccmb25" defer></script>
+  <script src="js/views/home.js?v=20261230-ccmb25" defer></script>
+  <script src="js/views/pages.js?v=20261230-ccmb25" defer></script>
+  <script src="js/app.js?v=20261230-ccmb25" defer></script>
 </body>
 </html>

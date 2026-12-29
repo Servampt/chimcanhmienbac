@@ -3,7 +3,7 @@
 // Listing detail. Shared shell owns the lightbox, modal stack and route lifecycle.
 window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal, closeModal,
   openConfirmModal, openAuthModal, showToast, copyText, renderCard, bindCardActions,
-  renderVideoMarkup, buildInquiryMessage, openLightbox, bindImageStates, render }) {
+  renderRecentSection, renderSetupNotice, renderVideoMarkup, buildInquiryMessage, openLightbox, bindImageStates, render }) {
   const { image: safeImage, zaloUrl } = window.CCMBUtil;
   const birdQuestions = [
     ['Con này còn không?', 'Con này còn không ạ?'],
@@ -230,6 +230,12 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
     const track = channel => {
       try { S.trackContactClick?.(l.id, channel)?.catch?.(() => {}); } catch { /* Optional analytics. */ }
     };
+    appEl.querySelector('#dt-similar')?.addEventListener('click', () => {
+      const species = l.species?.name || st.species.find(x => x.id === l.species_id)?.name || l.title;
+      const budget = Number(l.price) > 0 ? `tầm ${S.formatVND(l.price)}` : 'nhờ chị tư vấn tầm giá';
+      copyText(`Chào ${contact_name}, mình muốn tìm ${species} tương tự tin ${l.code || l.title}, ${budget}. Chị gửi mình xem clip nhé!`);
+      track('zalo');
+    });
     // Start copying in the gesture; the native link opens Zalo even if clipboard access fails.
     appEl.querySelectorAll('[data-question]').forEach(link => {
       const question = questionsFor(l)[link.dataset.question][1];
@@ -436,7 +442,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
     if (!l) {
       if (st.error) {
         mobileBuyBar.replaceChildren();
-        appEl.innerHTML = '<section class="section container"><div class="empty-state"><h2>Chưa tải được tin đăng</h2><button type="button" class="btn btn-primary" data-retry-load>Thử lại</button></div></section>';
+        appEl.innerHTML = `<section class="section container">${renderSetupNotice()}</section>`;
         return;
       }
       return window.renderNotFound('listing');
@@ -446,7 +452,10 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
     const images = Array.isArray(l.images) ? l.images.map(safeImage).filter(Boolean) : [];
     const video = renderVideoMarkup(l.video_url, false);
     const bird = l.item_type === 'BIRD';
-    const related = st.listings.filter(x => x.id !== l.id && x.item_type === l.item_type && ['APPROVED', 'RESERVED', 'SOLD'].includes(x.status) && (
+    const unavailable = bird && ['RESERVED', 'SOLD'].includes(l.status);
+    const available = unavailable && l.species_id ? st.listings.filter(x => x.item_type === 'BIRD' &&
+      x.id !== l.id && x.species_id === l.species_id && x.status === 'APPROVED').slice(0, 4) : [];
+    const related = unavailable ? [] : st.listings.filter(x => x.id !== l.id && x.item_type === l.item_type && ['APPROVED', 'RESERVED', 'SOLD'].includes(x.status) && (
       (l.species_id && x.species_id === l.species_id) || (l.province && x.province === l.province)
     )).slice(0, 4);
     const accessories = bird ? st.listings.filter(x => x.item_type === 'ACCESSORY' && x.status === 'APPROVED').slice(0, 4) : [];
@@ -465,6 +474,11 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
               <span>${ic('video', 17)} Quay clip trước khi gửi</span>
               <span>${ic('truck', 18)} Hỗ trợ xe khách Miền Bắc</span>
             </div>
+            ${unavailable ? `<section class="recent-section">
+              ${available.length ? `<h2>Con cùng loài đang sẵn hàng</h2>
+                <div class="listing-grid">${available.map(x => renderCard(x, 'grid')).join('')}</div>` : ''}
+              <a id="dt-similar" class="btn btn-zalo" target="_blank" rel="noopener noreferrer" href="${esc(zaloUrl(st.settings.contact))}">Nhắn ${esc(st.settings.contact.contact_name)} tìm con tương tự</a>
+            </section>` : ''}
             ${specifications(l, st.settings)}
             ${comments(l, st, isAdmin)}
           </div>
@@ -477,6 +491,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
           <div class="section-head"><h2>${bird ? 'Tin cùng loài / cùng khu vực' : 'Phụ kiện cùng khu vực'}</h2></div>
           <div class="listing-grid">${related.map(x => renderCard(x, 'grid')).join('')}</div>
         </section>` : ''}
+        ${renderRecentSection(l.id)}
       </div>
     </section>`;
     bindGallery(l, images, video);

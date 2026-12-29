@@ -52,3 +52,59 @@ try { require.resolve('jsqr'); } catch { throw Error('Install test dependencies 
 for(const name of ['api','storage','dom','filters','browser']) {
   execFileSync(process.execPath,[`scripts/${name}.test.mjs`],{stdio:'inherit'});
 }
+
+// Fetch never executes meta refresh: inspect the crawler response, not the SPA.
+if (process.argv.includes('--live')) {
+  const origin = 'https://chimcanhmienbac.vercel.app';
+  async function get(path) {
+    const url = new URL(path, origin);
+    const res = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(15000)});
+    assert.equal(res.status, 200, `${url.pathname}: HTTP ${res.status}`);
+    return res;
+  }
+  const start = performance.now();
+  const home = await get('/');
+  const body = await home.text();
+  console.log(`Home HTTP 200, HTML ${Math.round(performance.now()-start)} ms, ${body.match(/styles\.css\?v=([\w-]+)/)?.[1]}`);
+  assert(body.includes('styles.css?v='+version), 'Production cache version mismatch');
+  for (const {key,value} of config.headers.find(h=>h.source==='/(.*)').headers) {
+    assert.equal(home.headers.get(key),value,key);
+  }
+  const sdk = html.match(/id="supabase-sdk" src="(https:\/\/cdn\.jsdelivr\.net\/[^" ]+)"/)?.[1];
+  assert(sdk && body.includes(sdk));
+  const [map, manifestRes, invalid, library] = await Promise.all(['/sitemap.xml','/manifest.webmanifest','/share?guide=khong-ton-tai',sdk].map(get));
+  assert.equal((await manifestRes.json()).start_url, '/');
+  assert.match(invalid.headers.get('x-robots-tag') || '', /\bnoindex\b/i);
+  await Promise.all([library.body.cancel(),invalid.body.cancel()]);
+  const xml = await map.text();
+  const id = xml.match(/\/share\?id=([a-f0-9-]{36})<\/loc>/i)?.[1];
+  const guide = xml.match(/\/share\?guide=([\w-]+)<\/loc>/)?.[1];
+  assert(id && guide, 'No real listing or guide in sitemap');
+  await Promise.all([
+    [`id=${id}`, 'Product', `/\#/tin/${id}`],
+    ['species=chao-mao', null, /^\/#\/\?species=[a-f0-9-]{36}$/i],
+    [`guide=${guide}`, 'Article', `/#/cam-nang/${guide}`]
+  ].map(async ([query,type,target]) => {
+    const page = await (await get('/share?'+query)).text();
+    const refresh = page.match(/http-equiv="refresh" content="0;url=([^"]+)"/)?.[1];
+    if (type) assert.equal(refresh,target); else assert.match(refresh,target);
+    const meta = name => page.match(new RegExp(`<meta property="og:${name}" content="([^"]+)"`))?.[1]?.replaceAll('&amp;', '&');
+    assert(meta('title')?.trim() && meta('image'), query);
+    if (type) {
+      const ld = JSON.parse(page.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1]);
+      assert.equal(ld['@context'],'https://schema.org');
+      assert.equal(ld['@type'],type);
+      assert(type==='Product' ? ld.name && ld.offers?.['@type']==='Offer' && ld.offers.url===meta('url') : ld.headline && ld.url===meta('url'));
+    }
+    const image = new URL(meta('image'));
+    assert(!image.username && !image.password && !image.port && !/\.svg$/i.test(image.pathname));
+    assert(image.origin===origin || (/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(image.origin) && image.pathname.startsWith('/storage/v1/object/public/')));
+    const photo = await get(image);
+    const mime = photo.headers.get('content-type');
+    assert.match(mime,/^image\/(png|jpeg|webp|gif|avif)\b/i);
+    const bytes = Buffer.from(await photo.arrayBuffer());
+    assert(/^(89504e470d0a1a0a|ffd8ff|47494638|52494646.{8}57454250|.{8}6674797061766966)/.test(bytes.subarray(0,12).toString('hex')), 'Not raster');
+    console.log(`200 /share?${query} → ${refresh}; OG ${mime}; ${type || 'species'}`);
+  }));
+  console.log('Live headers, SDK, manifest, sitemap, noindex & shares OK');
+}

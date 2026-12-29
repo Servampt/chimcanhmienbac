@@ -117,11 +117,62 @@ async function run() {
         for(const item of issues) contrast.add(item);
         if(out && [0,3,5,8,11].includes(i)) await page.screenshot({path:join(out,key+'.png'),animations:'disabled'});
       }
+      if (width===360) {
+        page.setDefaultTimeout(4000);
+        await page.goto(origin+'/#/');
+        await page.keyboard.press('/');
+        const input = page.locator('#header-search-input');
+        assert(await input.evaluate(el=>el===document.activeElement));
+        for(let i=0;i<6;i++) {
+          await input.fill('chim '+i);
+          await input.press('Enter');
+        }
+        await input.fill('');
+        const choices = page.locator('#suggestions [role=option]');
+        assert.equal(await choices.count(),6);
+        await choices.first().click();
+        assert.equal(await input.inputValue(),'chim 5');
+        await input.focus();
+        await input.press('Escape');
+        await input.press('Escape');
+        assert.equal(await input.inputValue(),'');
+        await input.blur(); await input.focus();
+        await choices.last().click();
+        await input.focus();
+        assert.equal(await choices.count(),0);
+        await page.evaluate(()=>{
+          const store = window.CCMBStore;
+          store.pushRecent('test-2');
+          store.getState().listings[0].status='RESERVED';
+          Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('blocked');}}});
+          document.execCommand=()=>false;
+          location.hash='#/tin/test-1';
+        });
+        await page.locator('#dt-similar').waitFor();
+        assert.equal(await page.locator('.recent-mini').count(),1);
+        assert.equal(await page.locator('.recent-mini').getAttribute('href'),'#/tin/test-2');
+        assert.equal(await page.getByText('Con cùng loài đang sẵn hàng').count(),1);
+        const check=await page.evaluate(audit);
+        assert(!check.overflow && !check.short.length && !check.violations.length, JSON.stringify(check));
+        await page.locator('#dt-similar').evaluate(a=>{a.addEventListener('click',e=>e.preventDefault());a.click();});
+        const manual = page.locator('.manual-copy');
+        await manual.waitFor();
+        assert(await manual.evaluate(el=>el.selectionStart===0 && el.selectionEnd===el.value.length && el.value.includes('1.234.567')));
+        await page.evaluate(()=>{
+          const store = window.CCMBStore;
+          store.getState().listings[0].status='SOLD';
+          location.hash='#/';
+        });
+        await page.locator('#open-matcher').waitFor();
+        assert.equal(await page.locator('.recent-mini').count(),1);
+        await page.locator('#open-matcher').click();
+        await page.waitForFunction(()=>!!window.CCMB_Matcher);
+      }
       await page.close();
     }
     if(out)writeFileSync(join(out,'sizes.json'),JSON.stringify(snapshots,null,2));
     console.log('Mobile <40:',[...short]); console.log('Contrast:',contrast.size,[...contrast]);
-    assert.deepEqual([...errors],[]); assert.equal(contrast.size,0);
+    assert.equal(short.size,0); assert.deepEqual([...errors],[]); assert.equal(contrast.size,0);
     console.log(`Chrome: ${routes.length} routes × 4 viewports OK`);
   } finally { await browser.close(); server.close(); }
 }
