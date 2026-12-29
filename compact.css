@@ -1,0 +1,23 @@
+.mf-modes button { min-height:40px; min-width:40px; cursor:pointer; color:#164733; background:transparent }
+.accessory-mode { display:flex; justify-content:flex-end; margin-top:12px }
+.listing-list:has(.price-row) { gap:4px }
+.price-row, .price-detail { display:grid; align-items:center; min-width:0; gap:8px }
+.price-row { grid-template-columns:minmax(0,1fr) auto; background:white; border:1px solid var(--border); border-radius:12px; padding:4px 7px 4px 4px }
+.price-detail { grid-template-columns:64px minmax(0,1fr); color:#164733 }
+.price-photo { display:grid; place-items:center; width:64px; height:64px; background:#f6f5f0; border-radius:9px; overflow:hidden }
+.price-photo img { width:64px; height:64px; object-fit:cover }
+.price-copy { min-width:0; font-size:13px; line-height:20px }
+.price-copy > * { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.price-copy > span { font-size:11px; color:#465d50 }
+.price-copy em, .price-copy small { border-radius:5px; padding:1px 4px; background:#fff2d7; color:#734605; font-size:11px; font-style:normal; font-weight:700 }
+.price-copy em { float:right; max-width:40%; overflow:hidden; text-overflow:ellipsis }
+.price-zalo { display:grid; place-items:center; width:46px; height:42px; background:#164733; color:white; font-weight:700; font-size:12px; border-radius:10px }
+.price-zalo:hover { background:#103324; color:white }
+#mf-saved:not(:empty) { margin-block:10px; color:#164733; font-size:13px }
+#mf-saved summary { cursor:pointer; min-height:42px; padding:11px 4px; font-weight:600 }
+.saved-notice, .saved-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:5px; padding:4px 8px; border-radius:12px; margin-bottom:4px; background:white }
+.saved-notice { background:#e6f2e8 }
+#mf-saved button { min-height:42px; min-width:44px; background:none; border:0; cursor:pointer; color:inherit; text-align:left; padding:5px; font:inherit; overflow-wrap:anywhere }
+#mf-saved button:hover { text-decoration:underline }
+#mf-saved button:last-child { font-weight:700 }
+.saved-notice small { display:block; margin-top:3px }

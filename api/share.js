@@ -182,6 +182,15 @@ export default async function handler(req, res) {
     ctaLabel = 'Xem cẩm nang';
   }
 
+  const pageName = jsonLd?.name || jsonLd?.headline || speciesInfo?.name;
+  const breadcrumb = pageName && {
+    '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Trang chủ', item: `${origin}/` },
+      { '@type': 'ListItem', position: 2, name: pageName, item: shareUrl }
+    ]
+  };
+
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   if (req.method === 'HEAD') return res.status(200).end();
 
@@ -205,6 +214,7 @@ export default async function handler(req, res) {
   <meta name="twitter:image" content="${escHtml(ogImage)}" />
   <meta http-equiv="refresh" content="0;url=${escHtml(targetPath)}" />
   ${jsonLd ? `<script type="application/ld+json">${scriptJson(jsonLd)}</script>` : ''}
+  ${breadcrumb ? `<script type="application/ld+json">${scriptJson(breadcrumb)}</script>` : ''}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#f6f7f4;color:#18211c;display:grid;place-items:center;min-height:100vh;margin:0;padding:20px;text-align:center;">
   <main style="max-width:460px;background:#fff;border:1px solid #e2e7e0;border-radius:16px;padding:24px;box-shadow:0 8px 24px rgba(0,0,0,.06);">

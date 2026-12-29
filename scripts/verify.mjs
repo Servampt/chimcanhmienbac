@@ -24,7 +24,7 @@ for (const f of files.filter(f=>!/(?:\.png|\.webp|\.woff2?|\.jpe?g)$/i.test(f)))
   for(const [v] of source.matchAll(/\d{8}-ccmb\d+/g)) assert.equal(v,version,`Stale version: ${f}`);
 }
 const app = read('js/app.js');
-for(const [,path] of html.matchAll(/(?:src|href)="((?:js\/[^"?]+\.js|styles\.css)[^"]*)"/g)) {
+for(const [,path] of html.matchAll(/(?:src|href)="((?:js\/[^"?]+\.js|(?:styles|ops|compact|accessibility)\.css)[^"]*)"/g)) {
   assert(path.endsWith('?v='+version) && existsSync(path.split('?')[0]),path);
 }
 for(const file of scripts.filter(f=>f.startsWith('js/'))) {
@@ -49,7 +49,7 @@ assert.equal(read('robots.txt').trim().replace(/\s+/g,' '),'User-agent: * Allow:
 console.log(`Syntax: ${scripts.length} scripts; ${version}, manifest, robots, headers & secret patterns OK`);
 const require = createRequire(import.meta.url);
 try { require.resolve('jsqr'); } catch { throw Error('Install test dependencies as documented in context.md'); }
-for(const name of ['api','storage','dom','filters','discount','browser']) {
+for(const name of ['api','storage','dom','filters','discount','retention','browser']) {
   execFileSync(process.execPath,[`scripts/${name}.test.mjs`],{stdio:'inherit'});
 }
 
@@ -94,8 +94,11 @@ if (process.argv.includes('--live')) {
     if (type) assert.equal(refresh,target); else assert.match(refresh,target);
     const meta = name => page.match(new RegExp(`<meta property="og:${name}" content="([^"]+)"`))?.[1]?.replaceAll('&amp;', '&');
     assert(meta('title')?.trim() && meta('image'), query);
+    const schemas = [...page.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m=>JSON.parse(m[1]));
+    const trail = schemas.find(ld=>ld['@type']==='BreadcrumbList')?.itemListElement;
+    assert(trail?.length >= 2 && trail.every((item,i)=>item.position===i+1 && item.name),query);
     if (type) {
-      const ld = JSON.parse(page.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1]);
+      const ld = schemas.find(ld=>ld['@type']===type);
       assert.equal(ld['@context'],'https://schema.org');
       assert.equal(ld['@type'],type);
       assert(type==='Product' ? ld.name && ld.offers?.['@type']==='Offer' && ld.offers.url===meta('url') : ld.headline && ld.url===meta('url'));

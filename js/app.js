@@ -62,17 +62,88 @@
     }
   }
 
+  // Native installation prompts are single-use. Never prompt without a click.
+  const installHint = document.getElementById('install-hint');
+  const install = document.getElementById('install-app');
+  const iosHint = document.getElementById('install-ios');
+  const dismissKey = 'ccmb.install.dismissed';
+  const safari = (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) &&
+    /Version\/.*Safari/.test(navigator.userAgent);
+  let pendingInstall, dismissed = false;
+  try { dismissed = localStorage.getItem(dismissKey) === '1'; } catch {}
+  function refreshInstall() {
+    install.hidden = !pendingInstall;
+    iosHint.hidden = !!pendingInstall || !safari;
+    installHint.hidden = dismissed || navigator.standalone || matchMedia('(display-mode: standalone)').matches ||
+      (install.hidden && iosHint.hidden) || !['/', '/gioi-thieu', '/ho-so'].includes(getRoute().path);
+  }
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    pendingInstall = event;
+    refreshInstall();
+  });
+  window.addEventListener('hashchange', refreshInstall);
+  window.addEventListener('appinstalled', () => {
+    pendingInstall = null;
+    dismissed = true;
+    refreshInstall();
+  });
+  document.getElementById('install-dismiss').onclick = () => {
+    dismissed = true;
+    try { localStorage.setItem(dismissKey, '1'); } catch {}
+    refreshInstall();
+  };
+  install.onclick = async () => {
+    const request = pendingInstall;
+    if (!request) return;
+    pendingInstall = null;
+    refreshInstall();
+    try { await request.prompt(); } catch { showToast('Chưa thể cài app. Vui lòng thử lại sau.'); }
+  };
+  refreshInstall();
+
+  const openers = new Map();
+  function rememberFocus(layer) {
+    if (!layer.classList.contains('open')) openers.set(layer, document.activeElement);
+  }
+  function restoreFocus(layer) {
+    const opener = openers.get(layer);
+    openers.delete(layer);
+    if (opener?.isConnected && !lightboxBackdrop.classList.contains('open')) opener.focus({ preventScroll:true });
+  }
+  function focusTargets(layer) {
+    return [...layer.querySelectorAll('button,input,select,textarea,a[href],iframe,video[controls],[tabindex],[contenteditable="true"]')]
+      .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') &&
+        el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || e.isComposing) return;
+    const layer = [lightboxBackdrop, modalBackdrop].find(el => el.classList.contains('open'));
+    if (!layer) return;
+    const targets = focusTargets(layer);
+    const index = targets.indexOf(document.activeElement);
+    if (index < 0 || index === (e.shiftKey ? 0 : targets.length - 1)) {
+      e.preventDefault();
+      (targets[e.shiftKey ? targets.length - 1 : 0] || layer).focus();
+    }
+  }, true);
+
   function openModal(html, extraClass = '') {
+    rememberFocus(modalBackdrop);
     closePalette();
     modalBox.className = extraClass ? `modal ${extraClass}` : 'modal';
     modalBox.innerHTML = html;
+    modalBackdrop.setAttribute('aria-label', modalBox.querySelector('h2,h3')?.textContent.trim() || 'Hộp thoại');
     modalBackdrop.classList.add('open');
+    (focusTargets(modalBox)[0] || modalBackdrop).focus({ preventScroll:true });
     syncOverlayLock();
     modalBox.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
   }
 
   function closeModal() {
     modalBackdrop.classList.remove('open');
+    restoreFocus(modalBackdrop);
     syncOverlayLock();
     setTimeout(() => {
       if (!modalBackdrop.classList.contains('open')) {
@@ -103,6 +174,13 @@
     drag = lastTap = null;
     setZoom(1);
     lightboxImg.src = lbImages[lbIndex];
+    const neighbors = new Set([-1, 1].map(delta => lbImages[(lbIndex + delta + lbImages.length) % lbImages.length]));
+    neighbors.delete(lbImages[lbIndex]);
+    for (const src of neighbors) {
+      const image = new Image();
+      image.fetchPriority = 'low';
+      image.src = src;
+    }
     const ctr = document.getElementById('lb-counter');
     if (ctr) ctr.textContent = `${lbIndex + 1} / ${lbImages.length}`;
     const prev = document.getElementById('lb-prev');
@@ -114,10 +192,12 @@
   function openLightbox(imagesOrSrc, startIdx = 0) {
     lbImages = [].concat(imagesOrSrc).map(window.CCMBUtil.image).filter(Boolean);
     if (!lbImages.length) return;
+    rememberFocus(lightboxBackdrop);
     lbIndex = Math.max(0, Math.min(startIdx, lbImages.length - 1));
     updateLightboxView();
     lightboxBackdrop.setAttribute('aria-hidden','false');
     lightboxBackdrop.classList.add('open');
+    document.getElementById('lb-close').focus({ preventScroll:true });
     document.addEventListener('keydown', lightboxKeys);
     syncOverlayLock();
   }
@@ -130,6 +210,7 @@
     if (lightboxBackdrop.contains(document.activeElement)) document.activeElement.blur();
     lightboxBackdrop.setAttribute('aria-hidden','true');
     lightboxBackdrop.classList.remove('open');
+    restoreFocus(lightboxBackdrop);
     document.removeEventListener('keydown', lightboxKeys);
     lbImages = [];
     drag = lastTap = null;
@@ -175,6 +256,7 @@
     drag = null;
     if (Math.hypot(dx,dy) > 10) {
       lastTap = null;
+      if (zoom === 1 && dy > Math.max(72, Math.abs(dx) * 1.3)) return closeLightbox();
       if (zoom === 1 && Math.abs(dx) > Math.max(45, Math.abs(dy))) stepLightbox(dx < 0 ? 1 : -1);
       return;
     }
@@ -629,7 +711,7 @@
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
   // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
   const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
-  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb26';
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb27';
   const prefetched = new Set();
   function hint(event) {
     if (navigator.connection?.saveData) return;
@@ -679,12 +761,12 @@
   // Editor and Studio code are never needed to browse listings. Only constants below
   // can select a chunk, and a failed request can be retried without reloading the SPA.
   const features = {
-    matcher: 'js/features/matcher.js?v=20261230-ccmb26',
-    detail: 'js/views/detail.js?v=20261230-ccmb26',
-    systemStatus: 'js/features/system-status.js?v=20261230-ccmb26',
-    admin: 'js/features/admin-panel.js?v=20261230-ccmb26',
-    listing: 'js/features/listing.js?v=20261230-ccmb26',
-    studio: 'js/features/share-card.js?v=20261230-ccmb26'
+    matcher: 'js/features/matcher.js?v=20261230-ccmb27',
+    detail: 'js/views/detail.js?v=20261230-ccmb27',
+    systemStatus: 'js/features/system-status.js?v=20261230-ccmb27',
+    admin: 'js/features/admin-panel.js?v=20261230-ccmb27',
+    listing: 'js/features/listing.js?v=20261230-ccmb27',
+    studio: 'js/features/share-card.js?v=20261230-ccmb27'
   };
   function loadFeature(key) {
     if (!loading.has(key)) loading.set(key, new Promise((resolve, reject) => {
@@ -749,8 +831,8 @@
       const state = filters.read(params, st);
       if (!location.hash) {
         state.province = st.selectedProvince || filters.defaults.province;
-        try { if (localStorage.getItem('ccmb_view_mode') === 'list') state.viewMode = 'list'; } catch {}
       }
+      if (!params.has('view')) state.viewMode = window.CCMBCatalog.mode();
       Object.assign(feed, state);
       if (!isComposing && searchInput.value.trim() !== feed.q) searchInput.value = feed.q;
       if (st.ready) syncFilters();

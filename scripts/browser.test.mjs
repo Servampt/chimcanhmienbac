@@ -1,5 +1,6 @@
 import { testCare } from './care.mjs';
 import { testLabels } from './labels.mjs';
+import { testCompact } from './compact.mjs';
 // Local-only fixture: no account, database or third-party video request.
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ function fixture(slugs) {
 }
 function serve(req,res) {
   const path = new URL(req.url,'http://localhost').pathname.slice(1) || 'index.html';
-  if (!/^(?:index\.html|offline\.html|sw\.js|(?:styles|ops)\.css|manifest\.webmanifest|(?:js|assets)\/[\w./-]+)$/.test(path) || path.includes('..') || !mime[extname(path)] || !existsSync(path)) return res.writeHead(404).end();
+  if (!/^(?:index\.html|offline\.html|sw\.js|(?:styles|ops|compact|accessibility)\.css|manifest\.webmanifest|(?:js|assets)\/[\w./-]+)$/.test(path) || path.includes('..') || !mime[extname(path)] || !existsSync(path)) return res.writeHead(404).end();
   for (const {key,value} of policy) res.setHeader(key,value);
   res.setHeader('Content-Type',mime[extname(path)]);
   const bytes = read(path);
@@ -110,6 +111,16 @@ async function run() {
           await page.locator('.reel').last().scrollIntoViewIfNeeded();
           await page.waitForFunction(()=>document.querySelector('iframe[src*="tiktok.com"]'),null,{timeout:3000});
         }
+        if(route==='gioi-thieu') {
+          const faq=await page.locator('.about-faq').evaluate(el=>{
+            const ld=JSON.parse(el.querySelector('script').textContent);
+            return ld['@type']==='FAQPage' && ld.mainEntity.length===5 && ld.mainEntity.every((q,i)=>{
+              const item=el.querySelectorAll('details')[i];
+              return q.name===item.querySelector('summary').textContent && q.acceptedAnswer.text===item.querySelector('p').textContent;
+            });
+          });
+          assert(faq);
+        }
         if(route==='cam-nang') assert.equal(await page.locator('.guide-mag-img img').count(),guides.length);
         const result=await page.evaluate(audit);
         const key=width+'-'+i; snapshots[key]=result.sizes;
@@ -119,9 +130,26 @@ async function run() {
         for(const item of issues) contrast.add(item);
         if(out && [0,3,5,8,11].includes(i)) await page.screenshot({path:join(out,key+'.png'),animations:'disabled'});
       }
+      if (width<641) {
+        const mobile=await open(width,height);
+        await mobile.goto(origin+'/#/');
+        await testCompact(mobile);
+        await mobile.close();
+      }
       if (width===360) {
         page.setDefaultTimeout(4000);
         await page.goto(origin+'/#/');
+        await page.evaluate(()=>window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true})));
+        await page.locator('#install-app').waitFor();
+        await page.click('#install-dismiss');
+        assert(await page.locator('#install-hint').isHidden());
+        await page.click('#feed-filter-btn');
+        await page.keyboard.press('Shift+Tab');
+        assert(await page.evaluate(()=>document.activeElement.closest('#modal-box')!==null));
+        await page.keyboard.press('Tab');
+        assert(await page.evaluate(()=>document.activeElement.closest('#modal-box')!==null));
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'feed-filter-btn');
         await page.keyboard.press('/');
         const input = page.locator('#header-search-input');
         assert(await input.evaluate(el=>el===document.activeElement));
@@ -154,6 +182,11 @@ async function run() {
         assert.equal(await page.locator('.recent-mini').count(),1);
         assert.equal(await page.locator('.recent-mini').getAttribute('href'),'#/tin/test-2');
         assert.equal(await page.getByText('Con cùng loài đang sẵn hàng').count(),1);
+        await page.click('.dt-zoom');
+        await page.keyboard.press('Tab');
+        assert(await page.evaluate(()=>document.activeElement.closest('#lightbox-backdrop')!==null));
+        await page.keyboard.press('Escape');
+        assert(await page.evaluate(()=>document.activeElement.matches('.dt-zoom')));
         const check=await page.evaluate(audit);
         assert(!check.overflow && !check.short.length && !check.violations.length, JSON.stringify(check));
         await page.locator('#dt-similar').evaluate(a=>{a.addEventListener('click',e=>e.preventDefault());a.click();});

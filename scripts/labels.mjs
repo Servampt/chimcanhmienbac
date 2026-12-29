@@ -27,6 +27,7 @@ export async function testLabels(page) {
     assert(await page.isEnabled('#price-confirm'));
     assert.equal(await page.locator('#price-preview strong').count(),8);
     await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'adm-bulk-'+action);
   }
   await page.click('#adm-bulk-print');
   const cards=page.locator('.cage-sheet > .cage-label');

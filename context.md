@@ -1,4 +1,4 @@
-# chimcanhmienbac · V6 · Light Atelier
+# chimcanhmienbac · V7 · Light Atelier
 
 Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: https://chimcanhmienbac.vercel.app
 - Repo: https://github.com/Servampt/chimcanhmienbac · `main`, Vercel, không build step.
@@ -6,11 +6,17 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - Đọc `site_settings.contact`; giá trị trống hoặc không khớp dùng thông tin chính thức trong `js/config.js`.
 - Chỉ giao dịch chim nuôi sinh sản hợp pháp. Không tạo tin, đánh giá, doanh số hay feedback giả.
 
+## V7 · Vận hành và theo dõi trên thiết bị
+- ADMIN → Bài đăng: thẻ chăm chim PNG 1080×1350, chọn 1–8 tin để in tem A4 (2×4), xem trước giảm 5–50% hoặc khôi phục giá. Không lưu ghi chú thẻ vào DB. Tổng quan dùng SVG từ dữ liệu đã tải, không suy diễn số lượt liên hệ.
+- Trang chủ: lưu tối đa 5 bộ lọc trên trình duyệt; chỉ báo tin APPROVED mới hơn lần đánh dấu đã xem khi quay lại, không gửi push. Bảng giá gọn dùng được cả ở Phụ kiện. Gợi ý cài app tùy trình duyệt.
+- SEO: BreadcrumbList trên ba loại trang chia sẻ; FAQPage và nội dung FAQ dùng chung dữ liệu tại Giới thiệu. Lightbox tải trước ảnh kề, vuốt xuống đóng ở 1×.
+- V7 không yêu cầu SQL mới. Kiểm tra tem bằng PDF A4 trong Chrome; kiểm tra QR thẻ bằng jsQR trên fixture cục bộ.
+
 ## Frontend · HTML/CSS/JS thuần
 - `index.html`: khung tĩnh, metadata, JSON-LD `PetStore`/`LocalBusiness`, header/footer, modal, lightbox zoom `2.5x`, bottom nav.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`, `content-visibility: auto`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb26`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb27`.
 - `js/util.js`: sanitize URL/ảnh/video, tính giảm giá `original_price` (`-X%`).
 - `js/icons.js`, `js/config.js`, `js/supabase-client.js`, `js/store.js`: icons, cấu hình, Supabase JS v2, state/Auth/CRUD/Storage/cleanup/guides/bulk.
 - `js/app.js`: hash router, `startViewTransition`, prefetch route công khai (`#/clip`, `#/cam-nang`), lightbox zoom/pan, guard, tìm kiếm IME.

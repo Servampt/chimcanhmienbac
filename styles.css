@@ -1437,3 +1437,9 @@ body.has-compare .site-footer { padding-bottom:calc(var(--dock) + 70px) }
   p { orphans:3; widows:3 }
 }
 }
+
+.about-faq { min-width:0; overflow-wrap:anywhere }
+.about-faq details + details { border-top:1px solid var(--border) }
+.about-faq summary { padding:14px 0; cursor:pointer; font-weight:700 }
+.about-faq summary::marker { color:var(--primary) }
+.about-faq p { margin:0 0 16px; color:var(--text-muted); line-height:1.6; max-width:72ch }

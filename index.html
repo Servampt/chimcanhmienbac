@@ -34,8 +34,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link id="shop-fonts" media="print" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261230-ccmb26" />
-  <link rel="stylesheet" href="ops.css?v=20261230-ccmb26" />
+  <link rel="stylesheet" href="styles.css?v=20261230-ccmb27" />
+  <link rel="stylesheet" href="ops.css?v=20261230-ccmb27" />
+  <link rel="stylesheet" href="compact.css?v=20261230-ccmb27" />
+  <link rel="stylesheet" href="accessibility.css?v=20261230-ccmb27" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -137,6 +139,11 @@
 
   <footer class="site-footer" id="site-footer">
     <div class="container">
+      <div id="install-hint" hidden>
+        <button type="button" class="btn btn-outline" id="install-app" hidden>Cài app xem chim nhanh</button>
+        <span id="install-ios" hidden><strong>Cài app xem chim nhanh</strong><br>Chọn Chia sẻ → Thêm vào MH chính.</span>
+        <button type="button" class="icon-btn" id="install-dismiss" aria-label="Ẩn gợi ý cài app">×</button>
+      </div>
       <div class="footer-grid">
         <div>
           <div class="brand mb-2">
@@ -225,14 +232,14 @@
   </button>
 
   <!-- Modals, Lightbox, Toasts -->
-  <div class="modal-backdrop" id="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-backdrop" id="modal-backdrop" tabindex="-1" role="dialog" aria-modal="true">
     <div class="modal" id="modal-box"></div>
   </div>
-  <div class="lightbox-backdrop" id="lightbox-backdrop" aria-hidden="true">
+  <div class="lightbox-backdrop" id="lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to" tabindex="-1" aria-hidden="true">
     <button type="button" class="lightbox-nav prev" id="lb-prev" aria-label="Ảnh trước">‹</button>
     <img id="lightbox-img" draggable="false" alt="Xem ảnh phóng to" />
     <button type="button" class="lightbox-nav next" id="lb-next" aria-label="Ảnh sau">›</button>
-    <span class="lightbox-counter tabular" id="lb-counter"></span>
+    <span class="lightbox-counter tabular" id="lb-counter" aria-live="polite"></span>
     <div class="lb-tools" role="group" aria-label="Thu phóng ảnh">
       <button type="button" id="lb-minus" aria-label="Thu nhỏ">−</button>
       <button type="button" id="lb-reset" aria-label="Đặt lại mức thu phóng">1×</button>
@@ -240,24 +247,24 @@
     </div>
     <button type="button" class="lightbox-close" id="lb-close" aria-label="Đóng">×</button>
   </div>
-  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+  <div class="toast-container" id="toast-container" role="status" aria-atomic="true" aria-live="polite"></div>
 
   <!-- Supabase JS SDK -->
   <script id="supabase-sdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0" async></script>
   <!-- App Modules -->
-  <script src="js/icons.js?v=20261230-ccmb26" defer></script>
-  <script src="js/config.js?v=20261230-ccmb26" defer></script>
-  <script src="js/supabase-client.js?v=20261230-ccmb26" defer></script>
-  <script src="js/util.js?v=20261230-ccmb26" defer></script>
-  <script src="js/store.js?v=20261230-ccmb26" defer></script>
-  <script src="js/features/social.js?v=20261230-ccmb26" defer></script>
-  <script src="js/features/qr.js?v=20261230-ccmb26" defer></script>
-  <script src="js/features/inline-edit.js?v=20261230-ccmb26" defer></script>
-  <script src="js/features/compare.js?v=20261230-ccmb26" defer></script>
-  <script src="js/features/cards.js?v=20261230-ccmb26" defer></script>
-  <script src="js/views/feed.js?v=20261230-ccmb26" defer></script>
-  <script src="js/views/home.js?v=20261230-ccmb26" defer></script>
-  <script src="js/views/pages.js?v=20261230-ccmb26" defer></script>
-  <script src="js/app.js?v=20261230-ccmb26" defer></script>
+  <script src="js/icons.js?v=20261230-ccmb27" defer></script>
+  <script src="js/config.js?v=20261230-ccmb27" defer></script>
+  <script src="js/supabase-client.js?v=20261230-ccmb27" defer></script>
+  <script src="js/util.js?v=20261230-ccmb27" defer></script>
+  <script src="js/store.js?v=20261230-ccmb27" defer></script>
+  <script src="js/features/social.js?v=20261230-ccmb27" defer></script>
+  <script src="js/features/qr.js?v=20261230-ccmb27" defer></script>
+  <script src="js/features/inline-edit.js?v=20261230-ccmb27" defer></script>
+  <script src="js/features/compare.js?v=20261230-ccmb27" defer></script>
+  <script src="js/features/cards.js?v=20261230-ccmb27" defer></script>
+  <script src="js/views/feed.js?v=20261230-ccmb27" defer></script>
+  <script src="js/views/home.js?v=20261230-ccmb27" defer></script>
+  <script src="js/views/pages.js?v=20261230-ccmb27" defer></script>
+  <script src="js/app.js?v=20261230-ccmb27" defer></script>
 </body>
 </html>

@@ -31,7 +31,8 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
   window.renderNotFound = renderNotFound;
 
   // ---------- View 2: Accessories Page ----------
-  function renderAccessories() {
+  function renderAccessories(mode = window.CCMBCatalog.mode()) {
+    const catalog = window.CCMBCatalog;
     const st = S.getState();
     const cats = st.accessoryCategories.filter((c) => c.is_active !== false);
     const items = st.listings.filter((l) => l.item_type === 'ACCESSORY' && (!accessoryId || l.accessory_category_id === accessoryId));
@@ -50,15 +51,20 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
             <button class="tab-btn ${!accessoryId ? 'active' : ''}" data-acat="">Tất cả (${st.listings.filter((l) => l.item_type === 'ACCESSORY').length})</button>
             ${cats.map((c) => `<button class="tab-btn ${accessoryId === c.id ? 'active' : ''}" data-acat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
           </div>
+          <div class="accessory-mode">${catalog.switcher(ic, mode)}</div>
           ${items.length
-            ? `<div class="listing-grid">${items.map((l) => renderCard(l, 'grid')).join('')}</div>`
+            ? `<div class="${mode === 'list' ? 'listing-list' : 'listing-grid'}">${items.map(l => mode === 'list' ? catalog.row(l, { S, esc, ic, LBL }) : renderCard(l, 'grid')).join('')}</div>`
             : `<div class="empty-state"><div class="emoji">${ic('cage', 30)}</div><h3>Chưa có phụ kiện nào trong mục này</h3><p>Hãy là người đầu tiên đăng bán hoặc quay lại sau nhé.</p></div>`}
         </div>
       </section>
     `;
     appEl.querySelectorAll('[data-acat]').forEach((b) => b.addEventListener('click', () => {
       accessoryId = b.getAttribute('data-acat');
-      renderAccessories();
+      renderAccessories(mode);
+    }));
+    appEl.querySelectorAll('[data-vmode]').forEach(b => b.addEventListener('click', () => {
+      catalog.remember(b.dataset.vmode);
+      renderAccessories(b.dataset.vmode);
     }));
     bindCardActions(appEl);
   }
@@ -281,6 +287,13 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
       ['Đóng lồng', 'Chuẩn bị lồng thoáng, nước và thức ăn phù hợp trước khi bàn giao cho nhà xe.'],
       ['Nhận chim', 'Kiểm tra ngay khi nhận. Quay clip và liên hệ shop nếu cần hỗ trợ.']
     ];
+    const faq = [
+      ['Làm sao xem clip đúng con chim tôi muốn mua?', 'Mở tin, sao chép mã tin rồi gửi qua Zalo để xin clip mới của đúng cá thể. Đối chiếu bộ lông, dáng và giọng hót với thông tin trong tin đăng.'],
+      ['Cần xác nhận gì trước khi đặt cọc?', 'Thống nhất bằng tin nhắn Zalo về mã tin, giá bán, số tiền cọc, số tiền còn lại, điều kiện hoàn cọc và điểm nhận. Chỉ chuyển tiền khi hai bên đã xác nhận rõ các nội dung này.'],
+      ['Gửi chim từ Hà Nội đi tỉnh như thế nào?', 'Chọn tỉnh hoặc thành phố ở mục Tuyến đi từ Hà Nội rồi hỏi qua Zalo về chuyến xe, cước phí và điểm đón. Khi nhận, kiểm tra lồng và tình trạng chim ngay tại điểm đón.'],
+      ['Chim cảnh có nguồn gốc như thế nào?', 'Shop chỉ giao lưu chim cảnh nuôi sinh sản có nguồn gốc hợp pháp. Bạn có thể hỏi về nguồn gốc của từng cá thể trước khi đặt cọc.'],
+      ['Tôi liên hệ ai để xác nhận tin và đặt cọc?', `Đầu mối duy nhất là ${contact.contact_name}, qua Zalo hoặc điện thoại ${contact.hotline}. Không chuyển cọc theo hướng dẫn từ số khác.`]
+    ];
     const id = new URLSearchParams(location.hash.split('?')[1]).get('tin');
     const selected = appEl.querySelector('#shipping-province')?.value;
     const options = areas => areas.map(area => `<option value="${esc(area)}">${esc(area)}</option>`).join('');
@@ -320,7 +333,21 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
           <a id="shop-qr-dl" class="btn btn-primary" href="${esc(window.CCMBQR.toDataUrl('https://chimcanhmienbac.vercel.app/', { size: 720, fg: '#164733', bg: '#ffffff', margin: 4 }))}" download="qr-chimcanhmienbac.png">Tải ảnh QR (PNG)</a>
         </div>
       </section>` : ''}
+      <section class="about-faq card-panel" aria-labelledby="faq-title">
+        <h2 id="faq-title">Câu hỏi thường gặp</h2>
+        ${faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}
+      </section>
       ${renderFeedback()}</div>`;
+    // Keep the schema inside the route so navigation removes it with the FAQ.
+    const schema = document.createElement('script');
+    schema.type = 'application/ld+json';
+    schema.textContent = JSON.stringify({
+      '@context': 'https://schema.org', '@type': 'FAQPage',
+      mainEntity: faq.map(([name, text]) => ({
+        '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text }
+      }))
+    }).replace(/</g, '\\u003c');
+    appEl.querySelector('.about-faq').append(schema);
     bindShipping(id, contact, selected);
     bindFeedback();
     document.getElementById('shop-qr-dl')?.addEventListener('click', () => showToast?.('Đang tải mã QR Shop…', 'success'));

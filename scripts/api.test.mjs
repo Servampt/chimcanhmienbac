@@ -63,6 +63,15 @@ async function invoke(handler, options = {}, expected = 200) {
 
 const preview = query => invoke(share, { query });
 const ld = html => JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+function checkBreadcrumb(html, query, name) {
+  const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)];
+  const trail = JSON.parse(blocks.at(-1)[1]);
+  assert.equal(trail['@type'], 'BreadcrumbList');
+  assert.deepEqual(trail.itemListElement, [
+    { '@type': 'ListItem', position: 1, name: 'Trang chủ', item: `${origin}/` },
+    { '@type': 'ListItem', position: 2, name, item: `${origin}/share?${query}` }
+  ]);
+}
 const noindex = res => {
   assert.equal(res.headers['x-robots-tag'], 'noindex');
   assert.doesNotMatch(res.body, /application\/ld\+json|nonpublic/);
@@ -115,6 +124,7 @@ async function publicTests() {
   const product = (await preview({ id })).body;
   assert.match(product, /&lt;\/script&gt;/);
   assert.ok(product.includes(`href="/#/tin/${id}"`));
+  checkBreadcrumb(product, `id=${id}`, attack);
   const data = ld(product);
   assert.equal(data['@type'], 'Product');
   assert.equal(data.name, attack);
@@ -138,6 +148,7 @@ async function publicTests() {
     const result = (await preview({ species: key })).body;
     assert.doesNotMatch(result, /nonpublic/);
     assert.match(result, /\(1 tin\)/);
+    checkBreadcrumb(result, `species=${species.slug}`, attack);
     assert.ok(result.includes(`/#/?species=${other}`));
     assert.match(result, /pic\.jpg\?a=1&amp;b=2/);
     const params = calls.find(c => c.url.pathname.endsWith('/listings')).url.searchParams;
@@ -146,7 +157,9 @@ async function publicTests() {
   }
   species.is_active = false;
   noindex(await preview({ species: species.slug }));
-  const article = ld((await preview({ guide: slug })).body);
+  const guideHtml = (await preview({ guide: slug })).body;
+  checkBreadcrumb(guideHtml, `guide=${slug}`, attack);
+  const article = ld(guideHtml);
   assert.equal(article['@type'], 'Article');
   assert.equal(article.headline, attack);
   assert.equal(article.description, attack.trim());

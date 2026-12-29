@@ -60,6 +60,63 @@ window.CCMBFilters = (() => {
   return Object.freeze({ defaults, sorts, bands, query, read, hash, amount, inRange });
 })();
 
+// Preserve the existing view=list links and share one preference across both catalogs.
+window.CCMBCatalog = (() => {
+  function mode() {
+    try { return localStorage.getItem('ccmb_view_mode') === 'list' ? 'list' : 'grid'; }
+    catch { return 'grid'; }
+  }
+  function remember(value) {
+    try { localStorage.setItem('ccmb_view_mode', value); } catch {}
+  }
+  function switcher(ic, selected) {
+    return `<div class="mf-modes" role="group" aria-label="Cách hiển thị">
+      ${[['grid', 'Lưới ảnh'], ['list', 'Bảng giá gọn']].map(([key, label]) =>
+        `<button type="button" data-vmode="${key}" title="${label}" aria-label="${label}" aria-pressed="${selected === key}">${ic(key, 17)}</button>`).join('')}
+    </div>`;
+  }
+  function row(l, { S, esc, ic, LBL }) {
+    const util = window.CCMBUtil;
+    const src = util.image(Array.isArray(l.images) && l.images[0]);
+    const rate = util.discount(l);
+    const kind = l.species?.name || l.accessory_categories?.name;
+    const status = l.status === 'RESERVED' ? 'Đã cọc' : l.status === 'SOLD' ? 'Đã bán' : '';
+    const chip = status || (l.age_group !== 'NA' && LBL.ageGroup[l.age_group]) || l.district || l.province;
+    return `<article class="price-row">
+      <a class="price-detail" href="#/tin/${esc(l.id)}">
+        <span class="price-photo">${src ? `<img width="64" height="64" alt="" loading="lazy" src="${esc(src)}">` : ic(l.item_type === 'BIRD' ? 'bird' : 'cage', 24)}</span>
+        <span class="price-copy"><strong>${esc(l.title)}</strong>
+          <span>${chip ? `<em>${esc(chip)}</em>` : ''}${esc([l.code, kind].filter(Boolean).join(' · '))}</span>
+          <b class="tabular">${esc(S.formatVND(l.price, l.price_negotiable))}${rate ? ` <small>-${rate}%</small>` : ''}</b>
+        </span>
+      </a>
+      <a class="price-zalo" href="${esc(util.zaloUrl(S.getState().settings.contact))}" target="_blank" rel="noopener noreferrer" aria-label="Zalo · ${esc(l.title)}">Zalo</a>
+    </article>`;
+  }
+  return { mode, remember, switcher, row };
+})();
+
+// Store only canonical filter URLs, never HTML, listing snapshots or account data.
+window.CCMBAlerts = (() => {
+  const key = 'ccmb_saved_filters_v1';
+  const limit = 5;
+  function load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(key));
+      return Array.isArray(data) ? data.filter(x => typeof x?.hash === 'string' && x.hash.startsWith('#/?') && x.hash.length < 6000
+        && Number.isFinite(x.lastSeenAt) && x.lastSeenAt > 0).slice(0, limit) : [];
+    } catch { return []; }
+  }
+  function save(entries) {
+    try { localStorage.setItem(key, JSON.stringify(entries.slice(0, limit))); return true; }
+    catch { return false; }
+  }
+  function count(matches, lastSeenAt) {
+    return matches.filter(l => l.status === 'APPROVED' && Date.parse(l.created_at) > lastSeenAt).length;
+  }
+  return { load, save, count, limit };
+})();
+
 // Home feed: the drawer edits a private draft until the visitor applies it.
 window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, openMatcher, showToast, copyText,
   renderSetupNotice, renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker, syncFilters }) {
@@ -187,7 +244,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     else if (key === 'item_type' || f.item_type === 'BIRD') f.accessory_category_id = '';
   }
 
-  function chips(f) {
+  function chips(f, summary = false) {
     const range = priceChoice(f);
     const price = [f.priceMin && 'Từ ' + Number(f.priceMin).toLocaleString('vi-VN') + 'đ',
       f.priceMax && 'Đến ' + Number(f.priceMax).toLocaleString('vi-VN') + 'đ'].filter(Boolean).join(' · ');
@@ -197,8 +254,9 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     return active(f).map(key => {
       const items = fields[key]?.[2];
       const label = esc(labels[key] || (items && Object.hasOwn(items, f[key]) ? items[f[key]] : f[key]));
+      if (summary) return label;
       return `<button type="button" data-mf-remove="${key}" aria-label="Gỡ ${label}"><span>${label}</span>${ic('x', 14)}</button>`;
-    }).join('');
+    }).join(summary ? ' · ' : '');
   }
 
   function remove(f, key, scope) {
@@ -315,7 +373,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     let shown = 0;
     function append() {
       const batch = document.createElement('div');
-      batch.innerHTML = list.slice(shown, shown + PAGE_SIZE).map(l => renderCard(l, feed.viewMode)).join('');
+      batch.innerHTML = list.slice(shown, shown + PAGE_SIZE).map(l => feed.viewMode === 'list' ? window.CCMBCatalog.row(l, { S, esc, ic, LBL }) : renderCard(l, 'grid')).join('');
       bindCardActions(batch);
       container.append(...batch.children);
       shown = Math.min(shown + PAGE_SIZE, list.length);
@@ -325,6 +383,50 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     }
     more.onclick = append;
     append();
+  }
+
+  const alerts = window.CCMBAlerts;
+  const alertHash = () => hash({ ...feed, viewMode: 'grid' });
+  const decode = entry => window.CCMBFilters.read(new URLSearchParams(entry.hash.slice(2)), S.getState());
+  function showAlerts(st) {
+    const entries = alerts.load();
+    const box = byId('mf-saved');
+    const opened = box.querySelector('details')?.open;
+    const notices = [];
+    const rows = entries.map((entry, i) => {
+      const f = decode(entry);
+      const label = chips(f, true) || 'Tất cả';
+      const count = st.ready && !st.loading && !st.error ? alerts.count(filtered(f), entry.lastSeenAt) : 0;
+      if (count) notices.push(`<div class="saved-notice"><button data-open-filter="${i}">Có ${count} ${f.item_type === 'ACCESSORY' ? 'phụ kiện' : 'con'} mới khớp bộ lọc bạn đã lưu<small>${label}</small></button>
+        <button data-seen-filter="${i}">Đã xem</button></div>`);
+      return `<div class="saved-entry"><button data-open-filter="${i}">${label}</button><button data-delete-filter="${i}" aria-label="Xóa bộ lọc ${label}">Xóa</button></div>`;
+    });
+    box.innerHTML = entries.length ? `${notices.join('')}<details ${opened ? 'open' : ''}><summary>Quản lý bộ lọc đã lưu (${entries.length}/${alerts.limit})</summary>${rows.join('')}</details>` : '';
+    box.onclick = e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const d = b.dataset;
+      const entry = entries[d.openFilter ?? d.seenFilter ?? d.deleteFilter];
+      if (!entry) return;
+      if (d.openFilter !== undefined) return apply({ ...decode(entry), viewMode: feed.viewMode });
+      const current = alerts.load();
+      const index = current.findIndex(x => x.hash === entry.hash);
+      if (index !== -1) {
+        if (d.deleteFilter !== undefined) current.splice(index, 1);
+        else current[index].lastSeenAt = Date.now();
+        if (!alerts.save(current)) return showToast('Không thể cập nhật bộ lọc trên thiết bị.', 'error');
+      }
+      showAlerts(S.getState());
+    };
+  }
+  function saveFilter() {
+    const entries = alerts.load();
+    const link = alertHash();
+    if (entries.some(x => x.hash === link)) return showToast('Bạn đã lưu bộ lọc này.');
+    if (entries.length >= alerts.limit) return showToast('Đã lưu 5 bộ lọc. Hãy xóa một bộ trước khi thêm.');
+    if (!alerts.save([...entries, { hash: link, lastSeenAt: Date.now() }])) return showToast('Không thể lưu bộ lọc trên thiết bị.', 'error');
+    showAlerts(S.getState());
+    showToast('Đã lưu. Khi bạn quay lại, tin mới phù hợp sẽ hiện tại đây.');
   }
 
   function update() {
@@ -343,8 +445,10 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
       ? `<button type="button" id="mf-copy-species-link" data-species-key="${esc(activeSpecies.slug || activeSpecies.id)}">${ic('copy', 14)}<span>Copy link loài</span></button>`
       : '';
     byId('mf-active').innerHTML = count ? `${chips(feed)}
+      <button type="button" id="mf-save-filter">${ic('bookmark', 14)} Lưu bộ lọc</button>
       <button type="button" id="mf-copy-filter-link">${ic('copy', 14)}<span>Copy link bộ lọc</span></button>
       ${copySpeciesBtn}<button type="button" id="fc-clear-btn">Xóa bộ lọc</button>` : '';
+    showAlerts(st);
     results(st, list, loading);
   }
 
@@ -354,19 +458,16 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     fields = catalog(st);
     const place = feed.province === 'Tất cả' ? 'Miền Bắc' : feed.province;
     root.innerHTML = `<div class="mf-head">
-      <div class="mf-heading"><h2>Tin đăng</h2><span class="tabular" id="feed-count-text" role="status"></span>
+      <div class="mf-heading"><h2>Tin đăng</h2><span class="tabular" id="feed-count-text" role="status" aria-live="polite" aria-atomic="true"></span>
         <button type="button" id="mf-place">${ic('mapPin', 15)}${esc(place)}${ic('chevronDown', 13)}</button></div>
       <button type="button" id="save-search-btn">${ic('bookmark', 16)} Lưu tìm kiếm</button>
       <div class="mf-tools">
         <button type="button" id="feed-filter-btn" aria-haspopup="dialog"></button>
         <select id="fc-sort" aria-label="Sắp xếp">${options(sorts)}</select>
-        <div class="mf-modes" role="group" aria-label="Cách hiển thị">
-          <button type="button" data-vmode="grid" aria-label="Dạng lưới">${ic('grid', 17)}</button>
-          <button type="button" data-vmode="list" aria-label="Dạng danh sách">${ic('list', 17)}</button>
-        </div>
+        ${window.CCMBCatalog.switcher(ic, feed.viewMode)}
       </div>
       </div><div id="mf-bar">${controls(false)}</div>
-      <div class="mf-chips" id="mf-active"></div><div id="feed-results-wrap"></div>`;
+      <div class="mf-chips" id="mf-active"></div><div id="mf-saved"></div><div id="feed-results-wrap"></div>`;
     byId('save-search-btn').onclick = saveSearch;
     byId('mf-place').onclick = openLocationPicker;
     byId('feed-filter-btn').onclick = drawer;
@@ -379,6 +480,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     root.onclick = e => {
       const button = e.target.closest('button');
       if (!button) return;
+      if (button.id === 'mf-save-filter') return saveFilter();
       const { mfRemove, vmode } = button.dataset;
       if (mfRemove || button.matches('#fc-clear-btn, #empty-clear-filter')) {
         const next = { ...feed };
@@ -391,7 +493,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
         const url = `${location.origin}/share?species=${encodeURIComponent(key)}`;
         copyText(url, 'Đã copy link loài — dán gửi khách qua Zalo!');
       } else if (vmode && vmode !== feed.viewMode) {
-        try { localStorage.setItem('ccmb_view_mode', vmode); } catch {}
+        window.CCMBCatalog.remember(vmode);
         apply({ ...feed, viewMode: vmode });
       }
     };
