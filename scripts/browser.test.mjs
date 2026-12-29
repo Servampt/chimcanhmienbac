@@ -1,6 +1,7 @@
 import { testCare } from './care.mjs';
 import { testLabels } from './labels.mjs';
 import { testCompact } from './compact.mjs';
+import { testCompare } from './compare.mjs';
 // Local-only fixture: no account, database or third-party video request.
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -98,7 +99,7 @@ async function run() {
       return page;
     }
     if (process.env.MEASURE) await measure(await open(390,844));
-    for(const [width,height] of [[1440,900],[390,844],[1280,720],[360,740]]) {
+    for(const [width,height] of [[1440,900],[390,844],[1280,720],[400,851],[360,740]]) {
       const page=await open(width,height);
       await page.goto(origin+'/#/');
       await page.evaluate(readFileSync(require.resolve('axe-core/axe.min.js'),'utf8'));
@@ -136,8 +137,145 @@ async function run() {
         await testCompact(mobile);
         await mobile.close();
       }
+      if (width===360 || width===400) {
+        // Confirm floating Zalo/Call FABs never overlap buttons in error banner or empty state.
+        const overlapPage = await open(width, height);
+        await overlapPage.goto(origin+'/#/');
+        await overlapPage.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.error = 'Chưa tải được danh sách tin. Vui lòng kiểm tra kết nối.';
+          location.hash = '#/phu-kien';
+        });
+        await overlapPage.locator('.setup-banner').waitFor();
+        await overlapPage.evaluate(() => { location.hash = '#/'; });
+        await overlapPage.locator('.setup-banner').waitFor();
+        const checkBanner = async (label) => {
+          const res = await overlapPage.evaluate(() => {
+            const visible = sel => [...document.querySelectorAll(sel)].filter(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().height);
+            const floats = visible('.contact-fab-root,.fab-zalo-btn,.contact-fab-btn,.scroll-top-btn.show,#compare-bar,.bottom-nav');
+            const ctas = visible('.setup-banner a,.setup-banner button,.mf-empty a,.mf-empty button');
+            const hits = [];
+            for (const f of floats) for (const c of ctas) {
+              const a = f.getBoundingClientRect(), b = c.getBoundingClientRect();
+              if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hits.push([f.className || f.id, c.textContent.trim()]);
+            }
+            const shortCtas = ctas.filter(c => c.getBoundingClientRect().height < 39.99).map(c => c.textContent.trim());
+            return { hits, shortCtas, overflow: document.documentElement.scrollWidth - innerWidth };
+          });
+          assert.deepEqual(res.hits, [], `${width}px ${label} FAB overlap: ${JSON.stringify(res.hits)}`);
+          assert.deepEqual(res.shortCtas, [], `${width}px ${label} CTA <40px: ${JSON.stringify(res.shortCtas)}`);
+          assert.equal(res.overflow, 0, `${width}px ${label} horizontal overflow`);
+        };
+        await overlapPage.locator('.setup-banner').scrollIntoViewIfNeeded();
+        await checkBanner('error-banner');
+        if (out) await overlapPage.screenshot({ path: join(out, `${width}-error-banner.png`), animations: 'disabled' });
+        await overlapPage.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.error = null;
+          st.listings = [];
+          location.hash = '#/phu-kien';
+        });
+        await overlapPage.waitForFunction(() => location.hash === '#/phu-kien');
+        await overlapPage.evaluate(() => { location.hash = '#/'; });
+        await overlapPage.locator('.mf-empty').waitFor();
+        await overlapPage.locator('.mf-empty').scrollIntoViewIfNeeded();
+        await checkBanner('empty-state');
+        if (out) await overlapPage.screenshot({ path: join(out, `${width}-empty-state.png`), animations: 'disabled' });
+        await overlapPage.close();
+        console.log(`Mobile ${width}×${height}: error banner & empty state FAB clearance OK`);
+      }
       if (width===360) {
+        await testCompare(await open(width, height));
         page.setDefaultTimeout(4000);
+        // Feedback gallery: 0 items hidden honestly; 6 items show 4 + "Xem tất cả" modal + captioned lightbox
+        await page.goto(origin+'/#/');
+        assert.equal(await page.locator('#customer-feedbacks-section').count(), 0);
+        await page.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.feedbacksReady = true;
+          st.feedbacks = Array.from({ length: 6 }, (_, i) => ({
+            id: `fb-${i + 1}`,
+            image_url: '/assets/atelier.webp',
+            caption: `Khách nhận chim số ${i + 1}`,
+            species_name: 'Chào Mào',
+            customer_area: 'Hà Nội',
+            delivered_at: '2026-12-20T00:00:00Z'
+          }));
+          location.hash = '#/phu-kien';
+        });
+        await page.waitForFunction(() => location.hash === '#/phu-kien');
+        await page.evaluate(() => { location.hash = '#/'; });
+        await page.locator('#fb-view-all-btn').waitFor();
+        assert.equal(await page.locator('#customer-feedbacks-section .fb-card').count(), 4);
+        await page.locator('#customer-feedbacks-section .fb-card').first().click();
+        await page.locator('#lightbox-backdrop.open').waitFor();
+        assert.match(await page.locator('#lb-caption').innerText(), /Khách nhận chim số 1/);
+        await page.keyboard.press('ArrowRight');
+        assert.match(await page.locator('#lb-caption').innerText(), /Khách nhận chim số 2/);
+        await page.keyboard.press('Escape');
+        await page.click('#fb-view-all-btn');
+        assert.equal(await page.locator('#fb-modal-grid .fb-card').count(), 6);
+        await page.locator('#fb-modal-grid .fb-card').nth(4).click();
+        assert.equal(await page.locator('#lb-counter').innerText(), '5 / 6');
+        assert.match(await page.locator('#lb-caption').innerText(), /Khách nhận chim số 5/);
+        await page.keyboard.press('Escape');
+        await page.locator('#lightbox-backdrop').waitFor({ state: 'hidden' });
+        await page.keyboard.press('Escape');
+        await page.locator('#fb-modal-grid').waitFor({ state: 'hidden' });
+        console.log('Feedback gallery (0 hidden, 6 => 4 + Xem tất cả + captioned lightbox): OK');
+
+        // Favorites quote copy with subtotal of priced items only
+        await page.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.user = { id: 'fav-user', role: 'USER', full_name: 'Khách thử' };
+          st.listings.push({
+            ...st.listings[0], id: 'fav-neg', code: 'NEG-1',
+            title: 'Tin thương lượng', price: 0, price_negotiable: true, status: 'APPROVED'
+          });
+          st.favorites = new Set(['test-1', 'test-2', 'fav-neg']);
+          Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.favCopied = text; } }, configurable: true });
+          location.hash = '#/yeu-thich';
+        });
+        await page.locator('#favorites-copy-quote').waitFor();
+        await page.click('#favorites-copy-quote');
+        const quote = await page.evaluate(() => window.favCopied);
+        assert.ok(quote.includes('TEST-1') && quote.includes('TEST-2') && quote.includes('NEG-1') && quote.includes('2.469.134 đ') && quote.includes('1 tin thương lượng'), quote);
+        await page.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.user = null;
+          st.favorites = new Set();
+        });
+        console.log('Favorites quote copy & subtotal OK');
+
+        // Detail 1-page A4 PDF print check (with 3 images, bird_profile, discount, admin_note hidden)
+        const printPage = await open(width, height);
+        await printPage.goto(origin+'/#/');
+        await printPage.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.listings[0].images = ['/assets/atelier.webp', '/assets/atelier.webp', '/assets/atelier.webp'];
+          st.listings[0].original_price = 2469134;
+          st.listings[0].bird_profile = { tameness: 'Thuần', origin: 'Huế', plumage: 'Xong lông', diet: 'Cám dưỡng + cào cào', style: 'Đấu bền', notes: 'Bao tật lỗi' };
+          st.listings[0].admin_note = 'SECRET_INTERNAL_NOTE';
+          location.hash = '#/tin/test-1';
+        });
+        await printPage.locator('#dt-print-btn').waitFor();
+        assert((await printPage.locator('#dt-print-btn').boundingBox()).height >= 40);
+        await printPage.setViewportSize({ width: 718, height: 1047 });
+        await printPage.emulateMedia({ media: 'print' });
+        await printPage.evaluate(() => document.fonts.ready);
+        const sheetInfo = await printPage.evaluate(() => ({
+          visible: getComputedStyle(document.querySelector('.dt-print-sheet')).display !== 'none',
+          headerHidden: getComputedStyle(document.querySelector('.site-header')).display === 'none',
+          hasQr: !!document.querySelector('.dt-print-sheet .dp-qr svg'),
+          text: document.querySelector('.dt-print-sheet').textContent
+        }));
+        assert(sheetInfo.visible && sheetInfo.headerHidden && sheetInfo.hasQr, JSON.stringify(sheetInfo));
+        assert(sheetInfo.text.includes('0985290542') && sheetInfo.text.includes('Cám dưỡng') && !sheetInfo.text.includes('SECRET_INTERNAL_NOTE'));
+        const dossierPdf = await printPage.pdf({ format: 'A4', preferCSSPageSize: true, printBackground: true });
+        assert.equal(dossierPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length, 1, 'Detail dossier must fit on 1 A4 page');
+        await printPage.close();
+        console.log('Detail dossier A4 PDF (single page, QR, bird_profile, no admin_note): OK');
+
         await page.goto(origin+'/#/');
         await page.evaluate(()=>window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true})));
         await page.locator('#install-app').waitFor();
@@ -174,7 +312,7 @@ async function run() {
           const store = window.CCMBStore;
           store.pushRecent('test-2');
           store.getState().listings[0].status='RESERVED';
-          Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('blocked');}}});
+          Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('blocked');}},configurable:true});
           document.execCommand=()=>false;
           location.hash='#/tin/test-1';
         });
@@ -215,7 +353,7 @@ async function run() {
           st.user={id:'fixture',role:'ADMIN'};
           st.session={access_token:'fixture'};
           st.listings[0].original_price=2469134;
-          Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});
+          Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}},configurable:true});
           S.attachYouTube=async (...args)=>{window.attached=args; return true;};
           location.hash='#/admin';
         });
@@ -238,6 +376,34 @@ async function run() {
         await page.click('.yt-clip button');
         await page.click('#ccmb-confirm-ok');
         assert.deepEqual(await page.evaluate(()=>window.attached),['test-2','https://www.tiktok.com/player/v1/1234567890123456789','fixture1234']);
+        // Verify Admin inbox request matching + XSS escaping + Copy Zalo reply button
+        await page.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.adminContacts = [
+            { id: 'ct-hit', name: 'Anh Hùng <img src=x onerror=window.xss=1>', phone_or_zalo: '0900000001', subject: 'Đặt tìm chim', message: 'Chào Mào tầm 1 - 2 triệu', status: 'NEW' },
+            { id: 'ct-miss', name: 'Chị Lan', phone_or_zalo: '0900000002', subject: 'Đặt tìm chim', message: 'Họa mi dưới 200k', status: 'NEW' }
+          ];
+        });
+        await page.click('[data-atab="inbox"]');
+        assert.equal(await page.evaluate(() => !!window.xss), false);
+        assert.match(await page.locator('#adm-tab-body').innerText(), /2 con khớp sẵn/);
+        assert.match(await page.locator('#adm-tab-body').innerText(), /0 con khớp sẵn/);
+        await page.click('[data-ct-reply="ct-hit"]');
+        const hitReply = await page.evaluate(() => window.copied);
+        assert.ok(hitReply.includes('TEST-1') && hitReply.includes('/share?id=test-1') && hitReply.includes('0985290542'), hitReply);
+        await page.click('[data-ct-reply="ct-miss"]');
+        const missReply = await page.evaluate(() => window.copied);
+        assert.ok(missReply.includes('chưa có sẵn') && missReply.includes('0985290542'), missReply);
+        console.log('Admin inbox auto-matching & Copy Zalo reply OK');
+        // Rapid route cycle durability (no listener buildup / no errors)
+        for (const pass of [1, 2]) {
+          for (const r of ['/', '/tin/test-1', '/clip', '/cam-nang', '/gioi-thieu', '/yeu-thich', '/admin']) {
+            await page.evaluate(h => new Promise(done => { addEventListener('hashchange', () => done(), { once: true }); location.hash = '#' + h; }), r);
+            await page.waitForFunction(() => document.querySelector('#app > :not(.route-loading)') && !document.querySelector('#app .route-loading'), null, { timeout: 5000 });
+          }
+        }
+        assert.equal(await page.evaluate(() => !!window.xss), false);
+        console.log('Route cycle durability (2×7 routes): OK');
       }
       await page.close();
     }

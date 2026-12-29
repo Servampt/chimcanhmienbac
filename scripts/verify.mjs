@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -46,10 +46,58 @@ for(const size of [192,512]) {
   assert(bytes.readUInt32BE(16)===size && bytes.readUInt32BE(20)===size);
 }
 assert.equal(read('robots.txt').trim().replace(/\s+/g,' '),'User-agent: * Allow: / Sitemap: https://chimcanhmienbac.vercel.app/sitemap.xml');
+
+// Audit all asset references & internal links (read-only) + list Top 5 heaviest assets.
+const assetScanFiles = [
+  'index.html', 'manifest.webmanifest', 'offline.html', 'sw.js',
+  'styles.css', 'ops.css', 'compact.css', 'accessibility.css',
+  'supabase/seed_care_guides.sql',
+  ...files.filter(f => /^(?:js\/|api\/).*\.js$/.test(f))
+].filter(existsSync);
+const assetRefs = new Set();
+for (const file of assetScanFiles) {
+  const source = read(file);
+  for (const m of source.matchAll(/assets\/[A-Za-z0-9_./-]+\.(?:png|webp|svg|jpe?g|gif|ico|woff2?)/gi)) {
+    if (!m[0].includes('..')) assetRefs.add(m[0]);
+  }
+}
+// Expand dynamic guide OG PNGs (api/share.js) and local SVG covers (js/views/guides.js).
+const shareSrc = read('api/share.js');
+const ogBlock = shareSrc.match(/GUIDE_OG_SLUGS\s*=\s*new Set\(\[([\s\S]*?)\]\)/)?.[1] || '';
+for (const m of ogBlock.matchAll(/'([a-z0-9-]+)'/g)) assetRefs.add(`assets/guides/og/${m[1]}.png`);
+const guidesSrc = read('js/views/guides.js');
+const coverBlock = guidesSrc.match(/LOCAL_COVERS\s*=\s*new Set\(\[([\s\S]*?)\]\)/)?.[1] || '';
+for (const m of coverBlock.matchAll(/'([a-z0-9-]+)'/g)) assetRefs.add(`assets/guides/${m[1]}.svg`);
+const missingAssets = [...assetRefs].filter(p => !existsSync(p));
+assert.deepEqual(missingAssets, [], `Missing assets: ${missingAssets.join(', ')}`);
+
+const knownStaticRoutes = new Set(['/', '/phu-kien', '/clip', '/cam-nang', '/gioi-thieu', '/kinh-nghiem', '/dang-tin', '/yeu-thich', '/thong-bao', '/ho-so', '/lien-he', '/admin']);
+const brokenLinks = [];
+for (const file of assetScanFiles.filter(f => /\.(?:html|js)$/.test(f))) {
+  const source = read(file);
+  for (const m of source.matchAll(/href="(#\/[a-z0-9-]*)(?:[?"])/gi)) {
+    if (!knownStaticRoutes.has(m[1].slice(1))) brokenLinks.push(`${file}: ${m[1]}`);
+  }
+}
+assert.deepEqual(brokenLinks, [], `Unknown internal routes: ${brokenLinks.join(', ')}`);
+
+function walkAssets(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...walkAssets(full));
+    else out.push({ path: full, size: statSync(full).size });
+  }
+  return out;
+}
+const topAssets = walkAssets('assets').sort((a, b) => b.size - a.size).slice(0, 5);
+console.log(`Assets & links: ${assetRefs.size} refs, 0 missing, 0 broken internal links`);
+console.log('Top 5 heaviest assets:\n' + topAssets.map((a, i) => `  ${i + 1}. ${a.path} (${(a.size / 1024).toFixed(1)} KB / ${a.size} B)`).join('\n'));
+
 console.log(`Syntax: ${scripts.length} scripts; ${version}, manifest, robots, headers & secret patterns OK`);
 const require = createRequire(import.meta.url);
 try { require.resolve('jsqr'); } catch { throw Error('Install test dependencies as documented in context.md'); }
-for(const name of ['api','storage','dom','filters','discount','retention','browser']) {
+for(const name of ['api','storage','dom','filters','discount','retention','matcher-admin','browser']) {
   execFileSync(process.execPath,[`scripts/${name}.test.mjs`],{stdio:'inherit'});
 }
 
