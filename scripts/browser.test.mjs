@@ -20,7 +20,7 @@ const mime = {'.html':'text/html; charset=utf-8','.webmanifest':'application/man
 function fixture(slugs) {
   const st = window.CCMBStore.getState();
   Object.assign(st, {live:true, schemaReady:true, v3Ready:true, ready:true, authReady:true, loading:false});
-  st.guides = slugs.map(slug => ({slug, title: slug.replaceAll('-', ' '), category:'Kiểm thử', cover_image:`/assets/guides/${slug}.svg`,content:'## Kiểm tra\n**Tiếng Việt**\n## Ghi chú\n<img src=x onerror=window.xss=1>'}));
+  st.guides = slugs.map((slug, idx) => ({slug, title: slug.replaceAll('-', ' '), category:'Kiểm thử', cover_image:`/assets/guides/${slug}.svg`,content: idx === 0 ? '## Kiểm tra\n**Tiếng Việt** ' + 'từ '.repeat(210) + '\n### Chi tiết\nNội dung\n## Ghi chú\n<img src=x onerror=window.xss=1>' : '## Kiểm tra\n**Tiếng Việt**\n## Ghi chú\n<img src=x onerror=window.xss=1>'}));
   st.listings = ['https://youtu.be/testonly123','https://www.tiktok.com/player/v1/1234567890123456789'].map((video_url,i) => ({
     id:`test-${i+1}`, code:`TEST-${i+1}`, title:'Kiểm thử bố cục tiếng Việt', status:'APPROVED', seller_type:'SHOP', item_type:'BIRD', species:st.species[0], species_id:st.species[0].id,
     province:'Hà Nội', images:['/assets/atelier.webp'], created_at:new Date().toISOString(), price:1234567, video_url, description:'Kiểm tra <img src=x onerror=window.xss=1>'
@@ -122,7 +122,15 @@ async function run() {
           });
           assert(faq);
         }
-        if(route==='cam-nang') assert.equal(await page.locator('.guide-mag-img img').count(),guides.length);
+        if (route==='cam-nang/'+guides[0]) {
+          assert.ok(await page.locator('#guide-progress-bar').count() === 1, 'Reading progress bar mounted');
+          assert.ok(await page.locator('.guide-toc').count() === 1, 'Guide TOC shown when >= 3 headings');
+          assert.match(await page.locator('.guide-article .guide-meta').innerText(), /phút đọc/);
+        }
+        if(route==='cam-nang') {
+          assert.equal(await page.locator('#guide-progress-bar').count(), 0, 'Reading progress bar removed off article');
+          assert.equal(await page.locator('.guide-mag-img img').count(),guides.length);
+        }
         const result=await page.evaluate(audit);
         const key=width+'-'+i; snapshots[key]=result.sizes;
         if(width<641) for(const s of result.short) short.add(s);
@@ -187,6 +195,39 @@ async function run() {
       if (width===360) {
         await testCompare(await open(width, height));
         page.setDefaultTimeout(4000);
+        // Smart Vietnamese search quick-apply chip, recent7 & onSale filters + Accessories search
+        await page.goto(origin+'/#/');
+        await page.locator('#header-search-input').fill('chao mao duoi 1tr5');
+        await page.locator('#mf-intent .intent-chip.is-primary').waitFor();
+        assert.match(await page.locator('#mf-intent').innerText(), /Chào Mào/);
+        await page.click('#mf-intent .intent-chip.is-primary');
+        assert.equal(await page.locator('#mf-price').inputValue(), 'custom');
+        await page.locator('#fc-clear-btn').click();
+        await page.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.listings[0].original_price = 2469134;
+          st.listings.push({ ...st.listings[0], id: 'acc-1', code: 'PK-1', title: 'Lồng chào mào đẹp', item_type: 'ACCESSORY', species_id: null, species: null, accessory_category_id: st.accessoryCategories[0].id, accessory_categories: st.accessoryCategories[0], price: 400000, status: 'APPROVED' });
+          location.hash = '#/phu-kien';
+        });
+        await page.locator('#acc-search').waitFor();
+        await page.locator('#acc-search').fill('long duoi 500k');
+        await page.locator('#acc-apply-price').waitFor();
+        assert.match(await page.locator('.listing-grid').innerText(), /Lồng chào mào đẹp/);
+        await page.evaluate(() => {
+          const st = window.CCMBStore.getState();
+          st.listings = st.listings.filter(x => x.id !== 'acc-1');
+          location.hash = '#/';
+        });
+        console.log('Smart Vietnamese search & Accessories search OK');
+
+        // Personal notes (XSS escape) + Favorites quote inclusion
+        await page.evaluate(() => {
+          location.hash = '#/tin/test-1';
+        });
+        await page.locator('#dt-note-input').waitFor();
+        await page.fill('#dt-note-input', 'Giọng kép <img src=x onerror=window.xss=1>');
+        await page.click('#dt-note-save');
+        assert.equal(await page.evaluate(() => !!window.xss), false);
         // Feedback gallery: 0 items hidden honestly; 6 items show 4 + "Xem tất cả" modal + captioned lightbox
         await page.goto(origin+'/#/');
         assert.equal(await page.locator('#customer-feedbacks-section').count(), 0);
@@ -237,15 +278,18 @@ async function run() {
           location.hash = '#/yeu-thich';
         });
         await page.locator('#favorites-copy-quote').waitFor();
+        assert.match(await page.locator('.fav-note-chip').innerText(), /Giọng kép/);
+        assert.equal(await page.evaluate(() => !!window.xss), false);
         await page.click('#favorites-copy-quote');
         const quote = await page.evaluate(() => window.favCopied);
-        assert.ok(quote.includes('TEST-1') && quote.includes('TEST-2') && quote.includes('NEG-1') && quote.includes('2.469.134 đ') && quote.includes('1 tin thương lượng'), quote);
+        assert.ok(quote.includes('TEST-1') && quote.includes('TEST-2') && quote.includes('NEG-1') && quote.includes('2.469.134 đ') && quote.includes('1 tin thương lượng') && quote.includes('Ghi chú: Giọng kép'), quote);
         await page.evaluate(() => {
+          window.CCMBNotes.remove('test-1');
           const st = window.CCMBStore.getState();
           st.user = null;
           st.favorites = new Set();
         });
-        console.log('Favorites quote copy & subtotal OK');
+        console.log('Favorites quote copy, personal notes & subtotal OK');
 
         // Detail 1-page A4 PDF print check (with 3 images, bird_profile, discount, admin_note hidden)
         const printPage = await open(width, height);
@@ -404,6 +448,62 @@ async function run() {
         }
         assert.equal(await page.evaluate(() => !!window.xss), false);
         console.log('Route cycle durability (2×7 routes): OK');
+
+        // Draft autosave banner in #/dang-tin & #/admin Listing Health Checker
+        await page.evaluate(() => {
+          localStorage.setItem('ccmb:draft:post:fixture', JSON.stringify({ savedAt: Date.now(), values: { title: 'Nháp khôi phục' } }));
+          location.hash = '#/dang-tin';
+        });
+        await page.locator('#lf-draft:not([hidden])').waitFor();
+        assert.match(await page.locator('#lf-draft-text').innerText(), /Phát hiện bản nháp lúc/);
+        await page.click('#lf-restore-draft');
+        assert.equal(await page.locator('#lf-title').inputValue(), 'Nháp khôi phục');
+        await page.evaluate(() => localStorage.removeItem('ccmb:draft:post:fixture'));
+        await page.evaluate(() => { location.hash = '#/admin'; });
+        await page.locator('[data-atab="overview"]').click();
+        await page.locator('[data-health="short_desc"]').waitFor();
+        await page.click('[data-health="short_desc"]');
+        assert.match(await page.locator('#adm-clear-health').innerText(), /Mô tả < 30 ký tự/);
+        console.log('Draft autosave banner & Admin Listing Health Checker OK');
+      }
+      if ([360, 390, 1440].includes(width)) {
+        const srPage = await open(width, height);
+        await srPage.goto(origin + '/#/');
+        await srPage.locator('#feed-showroom-btn').waitFor();
+        await srPage.click('#feed-showroom-btn');
+        await srPage.locator('#showroom-overlay').waitFor();
+        assert.equal(await srPage.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${width}px showroom overflow`);
+        assert.equal(await srPage.locator('#sr-counter').innerText(), '1 / 2');
+        // Verify QR matrix decodes exact /share?id=test-1 URL via jsQR
+        const qrDataUrl = await srPage.locator('.sr-qr svg').evaluate(svg => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.outerHTML));
+        const decoded = await srPage.evaluate(async (src) => {
+          const img = new Image();
+          img.src = src;
+          await img.decode();
+          const c = document.createElement('canvas');
+          c.width = 240; c.height = 240;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 240, 240);
+          ctx.drawImage(img, 0, 0, 240, 240);
+          return { data: [...ctx.getImageData(0, 0, 240, 240).data], w: 240, h: 240 };
+        }, qrDataUrl);
+        const firstHref = await srPage.locator('#sr-detail-btn').getAttribute('href');
+        const firstId = firstHref.replace('#/tin/', '');
+        const jsQR = require('jsqr');
+        const qrResult = jsQR(new Uint8ClampedArray(decoded.data), decoded.w, decoded.h);
+        assert.equal(qrResult?.data, `${origin}/share?id=${firstId}`, `Showroom QR mismatch at ${width}px`);
+        // Keyboard ArrowRight, ArrowLeft, focus trap, Esc
+        await srPage.keyboard.press('ArrowRight');
+        assert.equal(await srPage.locator('#sr-counter').innerText(), '2 / 2');
+        await srPage.keyboard.press('ArrowLeft');
+        assert.equal(await srPage.locator('#sr-counter').innerText(), '1 / 2');
+        await srPage.keyboard.press('Shift+Tab');
+        assert.ok(await srPage.evaluate(() => !!document.activeElement.closest('#showroom-overlay')));
+        await srPage.keyboard.press('Escape');
+        await srPage.locator('#showroom-overlay').waitFor({ state: 'hidden' });
+        assert.equal(await srPage.evaluate(() => document.activeElement.id), 'feed-showroom-btn');
+        await srPage.close();
+        console.log(`Showroom Mode (${width}×${height}, QR, arrows, Esc, focus trap): OK`);
       }
       await page.close();
     }

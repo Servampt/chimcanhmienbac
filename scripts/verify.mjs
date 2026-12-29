@@ -97,7 +97,7 @@ console.log('Top 5 heaviest assets:\n' + topAssets.map((a, i) => `  ${i + 1}. ${
 console.log(`Syntax: ${scripts.length} scripts; ${version}, manifest, robots, headers & secret patterns OK`);
 const require = createRequire(import.meta.url);
 try { require.resolve('jsqr'); } catch { throw Error('Install test dependencies as documented in context.md'); }
-for(const name of ['api','storage','dom','filters','discount','retention','matcher-admin','browser']) {
+for(const name of ['api','storage','dom','filters','discount','retention','matcher-admin','v9','browser']) {
   execFileSync(process.execPath,[`scripts/${name}.test.mjs`],{stdio:'inherit'});
 }
 

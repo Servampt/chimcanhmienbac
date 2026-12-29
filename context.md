@@ -1,10 +1,18 @@
-# chimcanhmienbac · V8 · Light Atelier
+# chimcanhmienbac · V9 · Light Atelier
 
 Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: https://chimcanhmienbac.vercel.app
 - Repo: https://github.com/Servampt/chimcanhmienbac · `main`, Vercel, không build step.
 - Liên hệ duy nhất: Ms Phượng · 0985290542 · https://zalo.me/0985290542 · tel:0985290542.
 - Đọc `site_settings.contact`; giá trị trống hoặc không khớp dùng thông tin chính thức trong `js/config.js`.
 - Chỉ giao dịch chim nuôi sinh sản hợp pháp. Không tạo tin, đánh giá, doanh số hay feedback giả.
+
+## V9 · Instant SWR Speed, Smart Search, Showroom & Admin Ops Safety
+- SWR public cache (`js/store.js`): `localStorage` (`ccmb_public_swr_v1`, `schemaVersion: 1`, TTL 30 phút, giới hạn 1.5 MB), chỉ cache `listings`, `species`, `accessoryCategories`, `locations`, `site_settings`, `care_guides` công khai (loại trừ `admin_note`, email, user/JWT/`comments`/liên hệ khách), tự invalidate sau thao tác Admin.
+- Tìm kiếm tiếng Việt thông minh (`CCMBSearch` trong `js/views/feed.js` & `#/phu-kien`): không dấu, viết tắt phổ biến (`cugay`, `chaomao`, `khuyen`, `choe than`), hiểu tầm giá tự nhiên (`duoi 1tr5`, `500k-1tr`, `tam 2 trieu`), chip gợi ý áp dụng nhanh, lọc `Mới về 7 ngày` & `Đang giảm giá`.
+- Ghi chú cá nhân (`CCMBNotes` trong `js/util.js`, tối đa 120 ký tự, `localStorage`, escape HTML) ở `#/tin/:id` & `#/yeu-thich` (tùy chọn đính kèm khi Copy báo giá).
+- Showroom Mode (`js/features/showroom.js`): trình chiếu toàn màn hình tin `APPROVED` (preload ảnh kế, mũi tên/phím/vuốt, QR offline `/share?id=...`, focus trap, `Esc` đóng) mở từ Trang chủ & `#/admin`.
+- Cẩm nang tạp chí (`js/views/guides.js`): thanh tiến độ đọc `#c98a12`, mục lục tự động khi `>= 3` heading `h2/h3`, ước tính `~200 từ/phút`, khối `Chim liên quan đang sẵn hàng` khớp slug/tiêu đề với tin `APPROVED`.
+- Quản trị an toàn: tự lưu nháp debounce `1s` (không lưu file ảnh/video nhị phân) ở `#/dang-tin`, `#/sua-tin/:id` & trình soạn Cẩm nang; Listing Health Checker 8 nhóm bấm lọc thẳng; xuất CSV UTF-8 BOM chống formula injection & JSON sao lưu chỉ dữ liệu cấu hình/cẩm nang/tin.
 
 ## V8 · Conversion Polish, Proof Gallery & Asset Integrity
 - So sánh (`Compare`): xuất ảnh PNG `1080×1350` song song 2–3 tin (CORS fallback, `bird_profile`, QR cùng loài `/share?species=...` hoặc trang chủ, footer Ms Phượng `0985290542`).
@@ -24,7 +32,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `index.html`: khung tĩnh, metadata, JSON-LD `PetStore`/`LocalBusiness`, header/footer, modal, lightbox zoom `2.5x`, bottom nav.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`, `content-visibility: auto`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb29`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb30`.
 - `js/util.js`: sanitize URL/ảnh/video, tính giảm giá `original_price` (`-X%`).
 - `js/icons.js`, `js/config.js`, `js/supabase-client.js`, `js/store.js`: icons, cấu hình, Supabase JS v2, state/Auth/CRUD/Storage/cleanup/guides/bulk.
 - `js/app.js`: hash router, `startViewTransition`, prefetch route công khai (`#/clip`, `#/cam-nang`), lightbox zoom/pan, guard, tìm kiếm IME.
@@ -58,5 +66,5 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 
 ## Kiểm tra trước phát hành
 - Sau deploy: `node scripts/verify.mjs --live` kiểm tra phiên bản, header và HTML chia sẻ trước chuyển hướng.
-- Node ≥22, Chrome. Cài công cụ cục bộ một lần: `npm install --no-save --no-package-lock playwright-core axe-core jsqr @fontsource/be-vietnam-pro`. Chạy `node scripts/verify.mjs` (cú pháp toàn bộ JS/MJS, cache-busting, manifest, robots, headers, secret, unit test API/Storage/DOM/Filter và Chrome Headless 4 viewport).
+- Node ≥22, Chrome. Cài công cụ cục bộ một lần: `npm install --no-save --no-package-lock playwright-core axe-core jsqr @fontsource/be-vietnam-pro`. Chạy `node scripts/verify.mjs` (cú pháp toàn bộ JS/MJS, cache-busting, manifest, robots, headers, secret, unit test API/Storage/DOM/Filter/V9 và Chrome Headless 5 viewport).
 - Không còn số hotline cũ trong repo (chỉ Ms Phượng `0985290542`); không stage `supabase/schema_chimcanhmienbac.sql` hay `.env*`.
