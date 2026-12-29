@@ -178,10 +178,36 @@ window.CCMB_Home = function (ui) {
     `;
   }
 
+  function feedbackMeta(fb) {
+    return [fb.species_name, fb.customer_area, fb.delivered_at ? new Date(fb.delivered_at).toLocaleDateString('vi-VN') : ''].filter(Boolean).join(' • ');
+  }
+
+  function feedbackCaption(fb) {
+    return [fb.caption, feedbackMeta(fb)].filter(Boolean).join(' — ');
+  }
+
+  function feedbackCardMarkup(fb, idx) {
+    const meta = feedbackMeta(fb);
+    return `
+      <article class="fb-card" data-fb-idx="${idx}" tabindex="0" role="button" aria-label="Xem ảnh feedback ${esc(fb.species_name || fb.caption || `#${idx + 1}`)}">
+        <div class="fb-img-wrap">
+          <img src="${esc(safeImage(fb.image_url))}" alt="${esc(fb.caption || fb.species_name || 'Khách đã nhận chim')}" loading="lazy" decoding="async" />
+        </div>
+        ${(fb.caption || meta) ? `
+          <div class="fb-body">
+            ${fb.caption ? `<p>${esc(fb.caption)}</p>` : ''}
+            ${meta ? `<small class="text-muted">${esc(meta)}</small>` : ''}
+          </div>
+        ` : ''}
+      </article>
+    `;
+  }
+
   function renderDeliveryFeedbacksSection() {
     const st = S.getState();
     const photos = st.feedbacks.filter(fb => safeImage(fb.image_url));
     if (!st.feedbacksReady || !photos.length) return '';
+    const preview = photos.slice(0, 4);
     return `
       <section class="feedback-strip-section mt-4" id="customer-feedbacks-section">
         <div class="section-head" style="margin-bottom:10px;">
@@ -189,21 +215,10 @@ window.CCMB_Home = function (ui) {
             <h2 style="font-size:1.18rem;">Khách đã nhận chim (${photos.length})</h2>
             <p>Hình ảnh giao chim thực tế tới tay anh em Miền Bắc</p>
           </div>
+          ${photos.length > 4 ? `<button type="button" class="btn btn-outline btn-sm" id="fb-view-all-btn">Xem tất cả (${photos.length})</button>` : ''}
         </div>
         <div class="feedback-grid">
-          ${photos.map((fb, idx) => `
-            <article class="fb-card" data-fb-idx="${idx}" tabindex="0" role="button" aria-label="Xem ảnh feedback ${esc(fb.species_name || fb.caption || '')}">
-              <div class="fb-img-wrap">
-                <img src="${esc(safeImage(fb.image_url))}" alt="${esc(fb.caption || fb.species_name || 'Khách đã nhận chim')}" loading="lazy" decoding="async" />
-              </div>
-              ${(fb.caption || fb.species_name || fb.customer_area) ? `
-                <div class="fb-body">
-                  ${fb.caption ? `<p>${esc(fb.caption)}</p>` : ''}
-                  <small class="text-muted">${esc([fb.species_name, fb.customer_area, fb.delivered_at ? new Date(fb.delivered_at).toLocaleDateString('vi-VN') : ''].filter(Boolean).join(' • '))}</small>
-                </div>
-              ` : ''}
-            </article>
-          `).join('')}
+          ${preview.map((fb, idx) => feedbackCardMarkup(fb, idx)).join('')}
         </div>
       </section>
     `;
@@ -271,18 +286,37 @@ window.CCMB_Home = function (ui) {
   function bindFeedback() {
     const st = S.getState();
     const fbWrap = document.getElementById('customer-feedbacks-section');
-    if (fbWrap && Array.isArray(st.feedbacks) && st.feedbacks.length) {
-
-      fbWrap.querySelectorAll('[data-fb-idx]').forEach((card) => {
-        const open = () => {
-          const cards = [...fbWrap.querySelectorAll('[data-fb-idx]')];
-          openLightbox(cards.map(item => item.querySelector('img').src), cards.indexOf(card));
-        };
+    if (!fbWrap || !Array.isArray(st.feedbacks) || !st.feedbacks.length) return;
+    const photos = st.feedbacks.filter(fb => safeImage(fb.image_url));
+    if (!photos.length) return;
+    const lbItems = photos.map(fb => ({
+      src: safeImage(fb.image_url),
+      caption: feedbackCaption(fb),
+      alt: fb.caption || fb.species_name || 'Khách đã nhận chim'
+    }));
+    const bindCards = scope => {
+      scope.querySelectorAll('[data-fb-idx]').forEach((card) => {
+        const open = () => openLightbox(lbItems, Number(card.dataset.fbIdx) || 0);
         card.addEventListener('click', open);
-        card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+        });
       });
-    }
-
+    };
+    bindCards(fbWrap);
+    document.getElementById('fb-view-all-btn')?.addEventListener('click', () => {
+      openModal(`
+        <div class="modal-head">
+          <div><h3>Khách đã nhận chim (${photos.length})</h3><small class="text-muted">Bấm vào từng ảnh để xem toàn màn hình</small></div>
+          <button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
+        </div>
+        <div class="fb-modal-grid" id="fb-modal-grid">
+          ${photos.map((fb, idx) => feedbackCardMarkup(fb, idx)).join('')}
+        </div>
+      `, 'modal-feedback-all');
+      const grid = document.getElementById('fb-modal-grid');
+      if (grid) bindCards(grid);
+    });
   }
 
   function wireHomeExtras() {

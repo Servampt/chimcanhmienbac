@@ -15,6 +15,204 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function normalizeVi(str) {
+    return String(str ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function hasWord(haystack, needle) {
+    if (!haystack || !needle) return false;
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(haystack);
+  }
+
+  function parseUnitAmount(numStr, unit) {
+    const u = String(unit || '').toLowerCase();
+    let raw = String(numStr || '').trim();
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(raw) && !u) return Number(raw.replace(/\./g, ''));
+    raw = raw.replace(',', '.');
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    if (/^(?:trieu|tr|cu|c)$/.test(u)) return Math.round(n * 1_000_000);
+    if (/^(?:k|nghin|ngan)$/.test(u)) return Math.round(n * 1_000);
+    if (n >= 10_000) return Math.round(n);
+    return null;
+  }
+
+  function parseBudgetRange(text) {
+    const norm = normalizeVi(text);
+    if (!norm) return null;
+    // Strip phone numbers (9-11 digits) so they never look like prices.
+    const clean = norm.replace(/\b0\d{8,10}\b/g, ' ')
+      // Expand shorthand like 1tr5 / 2tr2 / 1c5 -> 1.5tr / 2.2tr / 1.5cu
+      .replace(/(\d+)\s*(tr|c)\s*(\d)\b/g, '$1.$3$2');
+    const unitRe = '(?:trieu|tr|cu|nghin|ngan|k)';
+    // Explicit range: "500k - 1 trieu", "1 - 2 trieu", "1.5tr den 2.5tr"
+    const rangeMatch = clean.match(new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*(${unitRe})?\\s*(?:-|–|—|~|den|toi)\\s*(\\d+(?:[.,]\\d+)?)\\s*(${unitRe})\\b`));
+    if (rangeMatch) {
+      const [, aStr, aUnitRaw, bStr, bUnit] = rangeMatch;
+      let aUnit = aUnitRaw || bUnit;
+      const aNum = Number(aStr.replace(',', '.'));
+      // "500 - 1 trieu" => 500k to 1m
+      if (!aUnitRaw && /^(?:trieu|tr|cu)$/.test(bUnit) && aNum >= 50) aUnit = 'k';
+      const a = parseUnitAmount(aStr, aUnit);
+      const b = parseUnitAmount(bStr, bUnit);
+      if (a !== null && b !== null) return { min: Math.min(a, b), max: Math.max(a, b) };
+    }
+    const underMatch = clean.match(new RegExp(`(?:duoi|<=|<|khong qua|toi da)\\s*(\\d+(?:[.,]\\d+)?)\\s*(${unitRe})\\b`));
+    if (underMatch) {
+      const v = parseUnitAmount(underMatch[1], underMatch[2]);
+      if (v !== null) return { min: 0, max: v };
+    }
+    const overMatch = clean.match(new RegExp(`(?:tren|>=|>|tu|toi thieu)\\s*(\\d+(?:[.,]\\d+)?)\\s*(${unitRe})\\b`));
+    if (overMatch) {
+      const v = parseUnitAmount(overMatch[1], overMatch[2]);
+      if (v !== null) return { min: v, max: Infinity };
+    }
+    const approxMatch = clean.match(new RegExp(`(?:tam|khoang|quanh|gia|~)?\\s*(\\d+(?:[.,]\\d+)?)\\s*(${unitRe})\\b`));
+    if (approxMatch) {
+      const v = parseUnitAmount(approxMatch[1], approxMatch[2]);
+      if (v !== null) return { min: Math.round(v * 0.7), max: Math.round(v * 1.35) };
+    }
+    const vndMatch = clean.match(/\b(\d{1,3}(?:\.\d{3}){2,}|\d{6,8})\s*(?:d|đ|vnd)?\b/);
+    if (vndMatch) {
+      const v = parseUnitAmount(vndMatch[1], '');
+      if (v !== null && v >= 50_000 && v <= 500_000_000) {
+        return { min: Math.round(v * 0.7), max: Math.round(v * 1.35) };
+      }
+    }
+    return null;
+  }
+
+  const REQUEST_STOPWORDS = new Set([
+    'chao', 'minh', 'toi', 'em', 'anh', 'chi', 'shop', 'admin', 'ms', 'phuong',
+    'muon', 'tim', 'dat', 'can', 'mua', 'ban', 'con', 'chim', 'canh', 'loai',
+    'tam', 'gia', 'trieu', 'cu', 'nghin', 'ngan', 'duoi', 'tren', 'den', 'toi',
+    'khoang', 'quanh', 'thuong', 'luong', 'theo', 'dep', 'khu', 'vuc', 'nhan',
+    'noi', 'gui', 'xe', 'khach', 'clip', 'cho', 'voi', 'nho', 'tu', 'van', 'giup',
+    'yeu', 'cau', 'ghi', 'chu', 'lien', 'he', 'zalo', 'sdt', 'email', 'co', 'khong',
+    'duoc', 'nhe', 'nha', 'cac', 'mot', 'hai', 'ba', 'cua', 'tai', 'va', 'hoac',
+    'la', 'de', 'xin', 'hoi', 'xem', 'con', 'hang', 'san', 'ha', 'bac', 'nam',
+    'mien', 'tinh', 'thanh', 'quan', 'huyen', 'phuong', 'xa', 'lo', 'moi', 've',
+    'dang', 'tuy', 'chon', 'them', 'nua', 'nhieu', 'it', 'nhat', 're', 'tot', 'hay'
+  ]);
+
+  function extractRequestKeywords(text) {
+    const clean = normalizeVi(text)
+      .replace(/\b0\d{8,10}\b/g, ' ')
+      .replace(/\d+(?:[.,]\d+)?\s*(?:trieu|tr|cu|nghin|ngan|k|d|vnd)?\b/g, ' ');
+    return [...new Set(
+      clean.split(/[^a-z0-9]+/).filter(w => w.length >= 2 && !REQUEST_STOPWORDS.has(w))
+    )];
+  }
+
+  function matchRequestListings(contact, listings, speciesList = []) {
+    const approved = (Array.isArray(listings) ? listings : []).filter(l => l && l.status === 'APPROVED');
+    if (!contact || !approved.length) return [];
+    const reqText = normalizeVi([contact.subject, contact.message].filter(Boolean).join(' '));
+    if (!reqText) return [];
+
+    const budget = parseBudgetRange(reqText);
+    const wantsAccessory = ['long', 'cam', 'cong', 'ao long', 'cau dung', 'vitamin', 'phu kien']
+      .some(term => hasWord(reqText, term));
+
+    // Collect known species from catalog and listings (never invent species).
+    const speciesNames = new Map();
+    for (const sp of (Array.isArray(speciesList) ? speciesList : [])) {
+      const norm = normalizeVi(sp?.name);
+      if (norm && norm.length >= 2) speciesNames.set(norm, sp.name);
+    }
+    for (const l of approved) {
+      const norm = normalizeVi(l.species?.name);
+      if (norm && norm.length >= 2) speciesNames.set(norm, l.species.name);
+    }
+    const matchedSpecies = [...speciesNames.keys()]
+      .filter(normName => hasWord(reqText, normName))
+      .sort((a, b) => b.length - a.length);
+
+    // Exclude words belonging to matched species from extra keyword tokens.
+    let remainder = reqText;
+    for (const sp of matchedSpecies) remainder = remainder.replaceAll(sp, ' ');
+    const keywords = extractRequestKeywords(remainder);
+
+    // If neither species, budget nor meaningful keyword exists, do not guess.
+    if (!matchedSpecies.length && !budget && !keywords.length) return [];
+
+    const scored = [];
+    for (const l of approved) {
+      if (matchedSpecies.length) {
+        if (l.item_type !== 'BIRD') continue;
+        const lSp = normalizeVi(l.species?.name);
+        if (!lSp || !matchedSpecies.some(s => lSp === s || hasWord(lSp, s))) continue;
+      } else if (!wantsAccessory && l.item_type !== 'BIRD') {
+        continue;
+      }
+
+      const price = Number(l.price);
+      if (budget) {
+        if (l.price_negotiable || !Number.isFinite(price) || price <= 0) continue;
+        if (price < budget.min || price > budget.max) continue;
+      }
+
+      const bp = l.bird_profile && typeof l.bird_profile === 'object' ? Object.values(l.bird_profile).join(' ') : '';
+      const haystack = normalizeVi([
+        l.code, l.title, l.bird_traits, l.description,
+        l.species?.name, l.accessory_categories?.name,
+        l.district, l.province, bp
+      ].filter(Boolean).join(' '));
+
+      let kwHits = 0;
+      for (const kw of keywords) {
+        if (hasWord(haystack, kw)) kwHits++;
+      }
+
+      if (!matchedSpecies.length && !budget && kwHits === 0) continue;
+
+      const score = (matchedSpecies.length ? 10 : 0) + (budget ? 5 : 0) + kwHits * 2 + (l.is_pinned ? 1 : 0);
+      scored.push({ listing: l, score, kwHits });
+    }
+
+    scored.sort((a, b) =>
+      b.score - a.score ||
+      b.kwHits - a.kwHits ||
+      (Number(Boolean(b.listing.is_pinned)) - Number(Boolean(a.listing.is_pinned))) ||
+      ((Date.parse(b.listing.created_at) || 0) - (Date.parse(a.listing.created_at) || 0))
+    );
+    return scored.map(x => x.listing);
+  }
+
+  function buildRequestZaloReply(contact, matched, siteContact, origin, formatPrice) {
+    const shopName = siteContact?.contact_name || 'Ms Phượng';
+    const hotline = siteContact?.hotline || '0985290542';
+    const cust = String(contact?.name || '').trim() || 'bạn';
+    const baseOrigin = String(origin || 'https://chimcanhmienbac.vercel.app').replace(/\/$/, '');
+    const fmt = formatPrice || (l => {
+      const p = Number(l?.price);
+      if (l?.price_negotiable || !(p > 0)) return 'Thương lượng';
+      return `${p.toLocaleString('vi-VN')} đ`;
+    });
+    if (Array.isArray(matched) && matched.length > 0) {
+      const shown = matched.slice(0, 5);
+      const lines = shown.map((l, i) =>
+        `${i + 1}. [${l.code || String(l.id || '').slice(0, 6)}] ${l.title} — ${fmt(l)}\n   ${baseOrigin}/share?id=${encodeURIComponent(l.id)}`
+      );
+      if (matched.length > 5) lines.push(`… và còn ${matched.length - 5} con khác đang sẵn hàng.`);
+      return [
+        `Chào ${cust}, mình là ${shopName} (chimcanhmienbac).`,
+        `Theo yêu cầu của bạn, bên mình đang có sẵn ${matched.length} con khớp:`,
+        ...lines,
+        `Bạn ưng mã nào nhắn mình gửi clip thực tế mới nhất nhé! Zalo/Hotline: ${hotline}`
+      ].join('\n');
+    }
+    const reqSummary = [contact?.subject, contact?.message].map(v => String(v || '').trim()).filter(Boolean).join(' — ');
+    return [
+      `Chào ${cust}, mình là ${shopName} (chimcanhmienbac).`,
+      reqSummary ? `Mình đã nhận yêu cầu: "${reqSummary.slice(0, 140)}".` : 'Mình đã nhận được yêu cầu tìm chim của bạn.',
+      'Hiện đúng tiêu chí này bên mình chưa có sẵn con khớp. Bạn xác nhận giúp mình thêm: loài ưu tiên, mức độ thuần/giọng, tầm giá dự kiến và tỉnh nhận xe để khi có chim đẹp mình gửi clip riêng qua Zalo cho bạn trước nhé!',
+      `Zalo/Hotline: ${hotline}`
+    ].join('\n');
+  }
+
   function inventoryCharts(rows) {
     const species = new Map();
     for (const row of rows) {
@@ -1402,20 +1600,35 @@
         });
       }));
     } else if (activeTab === 'inbox') {
+      const contactMatches = new Map(
+        st.adminContacts.map(c => [c.id, matchRequestListings(c, allListings, st.species)])
+      );
       body.innerHTML = `
-        <h3 class="mb-2">Tin nhắn liên hệ (${st.adminContacts.length})</h3>
+        <h3 class="mb-2">Tin nhắn liên hệ &amp; Đặt tìm chim (${st.adminContacts.length})</h3>
         <div class="table-wrap mb-4">
           <table>
-            <thead><tr><th>Người gửi</th><th>Chủ đề / Nội dung</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th>Người gửi</th><th>Chủ đề / Nội dung</th><th>Ghép kèo sẵn</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
-              ${st.adminContacts.length ? st.adminContacts.map((c) => `
+              ${st.adminContacts.length ? st.adminContacts.map((c) => {
+                const matched = contactMatches.get(c.id) || [];
+                const topCodes = matched.slice(0, 3).map(l => l.code || String(l.id || '').slice(0, 6)).filter(Boolean).join(', ');
+                return `
                 <tr>
                   <td><strong>${esc(c.name)}</strong><div class="text-muted" style="font-size:0.78rem;">${esc(c.phone_or_zalo || c.email || '')}</div></td>
                   <td><strong>${esc(c.subject || 'Liên hệ')}</strong><div class="text-muted" style="font-size:0.84rem;">${esc(c.message)}</div></td>
+                  <td>
+                    <span class="badge ${matched.length ? 'badge-ok' : 'badge-muted'}">${matched.length} con khớp sẵn</span>
+                    ${topCodes ? `<div class="text-muted" style="font-size:0.75rem;margin-top:3px;">${esc(topCodes)}${matched.length > 3 ? ` +${matched.length - 3}` : ''}</div>` : ''}
+                  </td>
                   <td><span class="badge ${c.status === 'NEW' ? 'badge-warn' : 'badge-ok'}">${esc(c.status)}</span></td>
-                  <td>${c.status === 'NEW' ? `<button class="btn btn-sm btn-primary" data-ct-done="${esc(c.id)}">Đã xử lý</button>` : '—'}</td>
-                </tr>
-              `).join('') : `<tr><td colspan="4" class="text-muted" style="text-align:center;">Chưa có liên hệ nào.</td></tr>`}
+                  <td>
+                    <div class="flex-gap" style="gap:4px;flex-wrap:wrap;">
+                      <button class="btn btn-sm ${matched.length ? 'btn-zalo' : 'btn-outline'}" type="button" data-ct-reply="${esc(c.id)}">${matched.length ? 'Copy Zalo kèm con khớp' : 'Copy Zalo xác nhận'}</button>
+                      ${c.status === 'NEW' ? `<button class="btn btn-sm btn-primary" type="button" data-ct-done="${esc(c.id)}">Đã xử lý</button>` : ''}
+                    </div>
+                  </td>
+                </tr>`;
+              }).join('') : `<tr><td colspan="5" class="text-muted" style="text-align:center;">Chưa có liên hệ nào.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1436,6 +1649,13 @@
           </table>
         </div>
       `;
+      body.querySelectorAll('[data-ct-reply]').forEach((b) => b.addEventListener('click', () => {
+        const c = st.adminContacts.find((x) => x.id === b.dataset.ctReply);
+        if (!c) return;
+        const matched = contactMatches.get(c.id) || [];
+        const reply = buildRequestZaloReply(c, matched, st.settings.contact, location.origin, l => S.formatVND(l.price, l.price_negotiable));
+        ui.copyText(reply, matched.length ? `Đã copy lời nhắn Zalo kèm ${matched.length} con khớp!` : 'Đã copy câu hỏi xác nhận nhu cầu!');
+      }));
       body.querySelectorAll('[data-ct-done]').forEach((b) => b.addEventListener('click', async () => {
         await S.updateContactMessage(b.getAttribute('data-ct-done'), 'REPLIED', 'Đã xử lý');
         showToast('Đã đánh dấu đã xử lý.'); rerender();
@@ -1447,5 +1667,5 @@
     }
   }
 
-  window.CCMBAdmin = { render };
+  window.CCMBAdmin = { render, matchRequestListings, parseBudgetRange, buildRequestZaloReply };
 })();

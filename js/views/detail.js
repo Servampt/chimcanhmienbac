@@ -187,6 +187,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
           <button type="button" class="btn btn-outline" id="dt-share-btn">${ic('share', 16)} Copy link</button>
           <button type="button" class="btn btn-outline" id="dt-qr-btn">Mã QR</button>
         </div>
+        <button type="button" class="btn btn-outline" id="dt-print-btn">${ic('printer', 16)} In / Lưu PDF hồ sơ</button>
         ${canEdit ? `<button type="button" class="btn btn-secondary" id="dt-export-card-btn">${ic('camera', 17)} Xuất ảnh đăng Zalo / FB</button>
           ${isAdmin ? `<button type="button" class="btn btn-outline" id="dt-deposit-btn">${ic('shieldCheck', 16)} Phiếu cọc / gửi chim</button>` : ''}
           ${isAdmin && l.item_type === 'BIRD' ? `<button type="button" class="btn btn-outline" id="dt-care-btn">${ic('bird', 16)} Phiếu chăm sóc</button>` : ''}
@@ -254,6 +255,15 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
     });
     appEl.querySelector('#dt-copy-phone').addEventListener('click', () => copyText(hotline, 'Đã sao chép số điện thoại.'));
     appEl.querySelector('#dt-share-btn').addEventListener('click', () => copyText(`${location.origin}/share?id=${encodeURIComponent(l.id)}`, 'Đã sao chép link chia sẻ.'));
+    appEl.querySelector('#dt-print-btn')?.addEventListener('click', async () => {
+      const sheetImgs = [...appEl.querySelectorAll('.dt-print-sheet img')];
+      sheetImgs.forEach(img => { img.loading = 'eager'; });
+      await Promise.race([
+        Promise.allSettled(sheetImgs.map(img => img.complete ? Promise.resolve() : img.decode().catch(() => {}))),
+        new Promise(resolve => setTimeout(resolve, 1200))
+      ]);
+      window.print();
+    });
     appEl.querySelector('#dt-qr-btn')?.addEventListener('click', () => {
       window.CCMBQR?.openQrModal({
         url: `${location.origin}/share?id=${encodeURIComponent(l.id)}`,
@@ -426,6 +436,75 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
     });
   }
 
+  function printSheet(l, images, st) {
+    const contact = st.settings.contact || {};
+    const contactName = contact.contact_name || 'Ms Phượng';
+    const hotline = contact.hotline || '0985290542';
+    const shareUrl = `${location.origin}/share?id=${encodeURIComponent(l.id)}`;
+    const qrSvg = window.CCMBQR?.toSvg ? window.CCMBQR.toSvg(shareUrl, { size: 112, fg: '#164733', bg: '#ffffff', margin: 4 }) : '';
+    const photos = images.slice(0, 3);
+    const bp = l.bird_profile && typeof l.bird_profile === 'object' ? l.bird_profile : {};
+    const area = [l.ward, l.district, l.province].filter(Boolean).join(', ');
+    const disc = window.CCMBUtil?.discount?.(l) || 0;
+    const baseSpecs = l.item_type === 'BIRD' ? [
+      ['Loài chim', l.species?.name || '—'],
+      ['Độ tuổi', LBL.ageGroup[l.age_group] || '—'],
+      ['Giới tính', LBL.gender[l.gender] || '—'],
+      ['Đặc điểm', l.bird_traits || '—']
+    ] : [
+      ['Danh mục', l.accessory_categories?.name || 'Phụ kiện'],
+      ['Tồn kho', l.stock_qty ?? '—']
+    ];
+    const profileSpecs = [
+      ['Mức độ thuần', bp.tameness],
+      ['Nguồn gốc / Vùng miền', bp.origin],
+      ['Tình trạng lông', bp.plumage],
+      ['Chế độ cám đang ăn', bp.diet],
+      ['Phong cách / Độ căng', bp.style],
+      ['Đi giàn / Bảo hành', bp.notes]
+    ].filter(([, v]) => String(v || '').trim());
+    const allSpecs = [...baseSpecs, ...profileSpecs];
+    const statusText = l.status === 'RESERVED' ? 'Đã cọc' : (LBL.status[l.status] || l.status);
+    return `<section class="dt-print-sheet" aria-hidden="true">
+      <header class="dp-head">
+        <div>
+          <strong class="dp-brand">chimcanhmienbac</strong>
+          <small>Hồ sơ ${l.item_type === 'BIRD' ? 'cá thể chim cảnh' : 'phụ kiện'}</small>
+        </div>
+        <div class="dp-meta">
+          <span class="dp-code">Mã tin: ${esc(l.code || l.id.slice(0, 6))}</span>
+          <span class="dp-status">${esc(statusText)}</span>
+        </div>
+      </header>
+      ${photos.length ? `<div class="dp-photos dp-photos-${photos.length}">
+        ${photos.map((src, i) => `<figure class="${i === 0 ? 'dp-main-photo' : 'dp-sub-photo'}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></figure>`).join('')}
+      </div>` : ''}
+      <div class="dp-title-block">
+        <h1>${esc(l.title)}</h1>
+        <div class="dp-price-line">
+          <strong class="dp-price">${esc(S.formatVND(l.price, l.price_negotiable))}</strong>
+          ${disc > 0 ? `<span class="dp-orig"><s>${esc(S.formatVND(l.original_price))}</s> <b>-${disc}%</b></span>` : ''}
+          ${area ? `<span class="dp-area">${esc(area)}</span>` : ''}
+        </div>
+      </div>
+      <section class="dp-block">
+        <h2>Thông số &amp; Hồ sơ chăm sóc</h2>
+        <dl class="dp-specs">${allSpecs.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      </section>
+      <section class="dp-block dp-desc-block">
+        <h2>Mô tả chi tiết</h2>
+        <p>${esc(l.description || 'Liên hệ trực tiếp qua Zalo để nhận thêm clip và thông tin chi tiết.')}</p>
+      </section>
+      <footer class="dp-foot">
+        <div>
+          <strong>Zalo / Hotline duy nhất: ${esc(contactName)} — ${esc(hotline)}</strong>
+          <small>https://chimcanhmienbac.vercel.app • Chỉ giao lưu chim cảnh nuôi sinh sản hợp pháp</small>
+        </div>
+        ${qrSvg ? `<div class="dp-qr">${qrSvg}<small>Quét xem tin &amp; clip</small></div>` : ''}
+      </footer>
+    </section>`;
+  }
+
   function renderDetail(id) {
     clearTimeout(commentCooldownTimer);
     const st = S.getState();
@@ -497,6 +576,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         </section>` : ''}
         ${renderRecentSection(l.id)}
       </div>
+      ${printSheet(l, images, st)}
     </section>`;
     bindGallery(l, images, video);
     bindActions(l, st);

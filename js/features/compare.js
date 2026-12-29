@@ -95,6 +95,11 @@
       </td>`).join('')}</tr></tfoot>`;
     table.querySelectorAll('img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
     document.getElementById('cmp-hint').textContent = listings.length === 1 ? 'Chọn thêm một tin để xem song song.' : `${listings.length} tin đã chọn`;
+    const exportBtn = document.getElementById('cmp-export-btn');
+    if (exportBtn) {
+      exportBtn.hidden = listings.length < 2;
+      exportBtn.disabled = listings.length < 2;
+    }
   }
 
   function openComparison() {
@@ -103,19 +108,30 @@
     if (!listings.length) return;
     openModal(`
       <div class="modal-head">
-        <div><h3>So sánh nhanh</h3><small id="cmp-hint" class="text-muted" aria-live="polite"></small></div>
+        <div><h3>So sánh nhanh</h3></div>
         <button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
+      </div>
+      <div class="cmp-toolbar">
+        <small id="cmp-hint" class="text-muted" aria-live="polite"></small>
+        <button type="button" class="btn btn-primary btn-sm" id="cmp-export-btn" data-compare-export ${listings.length < 2 ? 'hidden disabled' : ''}>${ic('camera', 15)} Xuất ảnh so sánh</button>
       </div>
       <div class="cmp-scroll"><table id="compare-table" aria-label="So sánh thông tin từng tin"></table></div>`, 'modal-compare');
     renderTable(listings);
   }
 
   function onClick(event) {
-    const el = event.target.closest('[data-compare-id],[data-compare-open],[data-compare-remove],[data-compare-clear],[data-compare-zalo],[data-compare-detail]');
+    const el = event.target.closest('[data-compare-id],[data-compare-open],[data-compare-remove],[data-compare-clear],[data-compare-zalo],[data-compare-detail],[data-compare-export]');
     if (!el) return;
     const data = el.dataset;
     if ('compareDetail' in data) return app.closeModal();
     if ('compareOpen' in data) return openComparison();
+    if ('compareExport' in data) {
+      const listings = selectedListings();
+      if (listings.length < 2) return app.showToast('Chọn từ 2 đến 3 tin để xuất ảnh so sánh.', 'error');
+      return window.CCMBShareCard?.openCompareCard?.({
+        listings, S: app.S, LBL: app.LBL, openModal: app.openModal, showToast: app.showToast, onBack: openComparison
+      });
+    }
     if (data.compareZalo) {
       const listing = selectedListings().find(l => l.id === data.compareZalo);
       if (!listing) return event.preventDefault();

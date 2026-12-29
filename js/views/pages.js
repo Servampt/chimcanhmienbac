@@ -358,6 +358,25 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
     const favList = st.listings.filter(l => st.favorites.has(l.id));
     const available = favList.filter(l => l.status === 'APPROVED' && l.stock_qty !== 0);
     const contact = st.settings.contact;
+    const priced = available.filter(l => !l.price_negotiable && Number.isFinite(Number(l.price)) && Number(l.price) > 0);
+    const negotiableCount = available.length - priced.length;
+    const subtotal = priced.reduce((sum, l) => sum + Number(l.price), 0);
+    const subtotalLine = priced.length
+      ? `Tạm tính (${priced.length} tin có giá): ${subtotal.toLocaleString('vi-VN')} đ${negotiableCount ? ` (+ ${negotiableCount} tin thương lượng)` : ''}`
+      : '';
+    const buildQuoteText = () => {
+      const lines = available.map((l, i) => {
+        const disc = window.CCMBUtil?.discount?.(l) || 0;
+        const priceStr = S.formatVND(l.price, l.price_negotiable) + (disc > 0 ? ` (gốc ${S.formatVND(l.original_price)}, -${disc}%)` : '');
+        return `${i + 1}. [${l.code || l.id}] ${l.title} — ${priceStr}\n   ${location.origin}/share?id=${encodeURIComponent(l.id)}`;
+      });
+      return [
+        `Chào ${contact.contact_name}, mình xin báo giá danh sách quan tâm:`,
+        ...lines,
+        subtotalLine || 'Nhờ chị báo giá và xác nhận tình trạng từng tin giúp mình nhé.',
+        `Zalo/Hotline: ${contact.hotline}`
+      ].join('\n\n');
+    };
     appEl.innerHTML = `
       <section class="section fade-in">
         <div class="container">
@@ -368,8 +387,13 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
             </div>
             <a href="#/" class="btn btn-outline btn-sm">Khám phá thêm</a>
           </div>
-          ${available.length ? `<div class="fav-send"><a id="favorites-zalo" class="btn btn-zalo" href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Gửi danh sách quan tâm qua Zalo</a>
-            <small>Sao chép ${available.length} tin còn hàng. Dán vào Zalo để gửi cho ${esc(contact.contact_name)}.</small></div>` : ''}
+          ${available.length ? `<div class="fav-send">
+            <div class="flex-gap" style="flex-wrap:wrap;">
+              <button type="button" id="favorites-copy-quote" class="btn btn-primary">${ic('copy', 16)} Copy báo giá danh sách</button>
+              <a id="favorites-zalo" class="btn btn-zalo" href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Mở Zalo gửi ${esc(contact.contact_name)}</a>
+            </div>
+            <small>${available.length} tin đang còn hàng${subtotalLine ? ` • <strong class="tabular">${esc(subtotalLine)}</strong>` : ''}</small>
+          </div>` : ''}
           ${favList.length
             ? `<div class="listing-grid">${favList.map((l) => renderCard(l, 'grid')).join('')}</div>`
             : `<div class="empty-state"><div class="emoji">${ic('heart', 28)}</div><h3>Chưa có tin yêu thích</h3><p>Hãy bấm biểu tượng trái tim trên tin chim bạn ưng ý để lưu lại xem sau.</p><a href="#/" class="btn btn-primary mt-2">Về chợ chim</a></div>`}
@@ -377,10 +401,14 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
       </section>
     `;
     bindCardActions(appEl);
+    document.getElementById('favorites-copy-quote')?.addEventListener('click', () => {
+      copyText(buildQuoteText(), `Đã sao chép báo giá ${available.length} tin — dán gửi Zalo nhé!`);
+    });
     document.getElementById('favorites-zalo')?.addEventListener('click', () => {
-      const lines = available.map(l => `[${l.code || l.id}] ${l.title} — ${S.formatVND(l.price, l.price_negotiable)}\n${location.origin}/share?id=${encodeURIComponent(l.id)}`);
-      copyText([`Chào ${contact.contact_name}, cho mình hỏi các tin sau còn hàng không?`, ...lines].join('\n\n'), 'Đã sao chép danh sách. Dán vào Zalo để gửi.');
-      available.forEach(l => S.trackContactClick(l.id, 'zalo'));
+      copyText(buildQuoteText(), 'Đã sao chép báo giá danh sách. Dán vào Zalo để gửi.');
+      available.forEach(l => {
+        try { S.trackContactClick?.(l.id, 'zalo')?.catch?.(() => {}); } catch {}
+      });
     });
   }
 

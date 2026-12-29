@@ -756,5 +756,239 @@
     });
   }
 
-  window.CCMBShareCard = { openShareCardModal, openBatch, openDepositSlip, openCareCard };
+  function compareSpecs(listing, LBL) {
+    const bp = listing.bird_profile && typeof listing.bird_profile === 'object' ? listing.bird_profile : {};
+    const statusText = listing.status === 'RESERVED' ? 'Đã cọc' : (LBL?.status?.[listing.status] || listing.status || '—');
+    const area = [listing.district, listing.province].filter(Boolean).join(', ');
+    const profilePairs = [
+      ['Độ thuần', bp.tameness],
+      ['Nguồn gốc', bp.origin],
+      ['Chế độ cám', bp.diet],
+      ['Tình trạng lông', bp.plumage],
+      ['Phong cách', bp.style],
+      ['Ghi chú', bp.notes]
+    ].filter(([, v]) => String(v || '').trim());
+    const fallbackPairs = listing.item_type === 'BIRD' ? [
+      ['Độ tuổi', LBL?.ageGroup?.[listing.age_group] || ''],
+      ['Giới tính', LBL?.gender?.[listing.gender] || ''],
+      ['Đặc điểm', listing.bird_traits || ''],
+      ['Khu vực', area]
+    ] : [
+      ['Danh mục', listing.accessory_categories?.name || 'Phụ kiện'],
+      ['Tồn kho', listing.stock_qty ?? ''],
+      ['Khu vực', area]
+    ];
+    const picked = [];
+    for (const [label, value] of [...profilePairs, ...fallbackPairs]) {
+      const clean = String(value ?? '').replace(/\s+/g, ' ').trim();
+      if (!clean || picked.some(([l]) => l === label)) continue;
+      picked.push([label, clean]);
+      if (picked.length === 3) break;
+    }
+    return [['Tình trạng', statusText], ...picked];
+  }
+
+  function resolveCompareQr(items) {
+    const origin = location.origin;
+    const allBirds = items.every(it => it.item_type === 'BIRD' && it.species_id);
+    const sameSpecies = allBirds && items.every(it => it.species_id === items[0].species_id);
+    if (sameSpecies) {
+      const key = items[0].species?.slug || items[0].species_id;
+      const candidate = `${origin}/share?species=${encodeURIComponent(key)}`;
+      if (new TextEncoder().encode(candidate).length <= 150) return candidate;
+    }
+    return `${origin}/`;
+  }
+
+  function drawCompare(items, imgs, contact, LBL, showQr = true) {
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = 1080, h = canvas.height = 1350;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = ivory;
+    ctx.fillRect(0, 0, w, h);
+
+    // Header
+    ctx.fillStyle = green;
+    ctx.fillRect(0, 0, w, 160);
+    emblem(ctx, 82, 80, 68, gold);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 40px ${font}`;
+    writeLines(ctx, `SO SÁNH ${items.length} TIN TUYỂN CHỌN`, 136, 72, 890, 1);
+    ctx.fillStyle = gold;
+    ctx.font = `600 22px ${font}`;
+    writeLines(ctx, 'chimcanhmienbac  •  Đối chiếu trực quan để chọn con ưng ý', 136, 114, 890, 1);
+
+    const count = items.length;
+    const padX = 36, gap = count === 2 ? 24 : 18;
+    const cardW = (w - padX * 2 - gap * (count - 1)) / count;
+    const cardY = 188, cardH = 998;
+    const imgH = count === 2 ? 326 : 244;
+    const innerPad = count === 2 ? 22 : 16;
+    const innerW = cardW - innerPad * 2;
+    const footerY = 1210, footerH = 140;
+
+    for (let i = 0; i < count; i++) {
+      const it = items[i];
+      const x = padX + i * (cardW + gap);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#dcd7c7';
+      ctx.lineWidth = 2;
+      ctx.fillRect(x, cardY, cardW, cardH);
+      ctx.strokeRect(x, cardY, cardW, cardH);
+
+      imageCover(ctx, imgs[i], x, cardY, cardW, imgH);
+
+      const disc = Number(it.discount) || 0;
+      if (disc > 0) {
+        const bw = count === 2 ? 96 : 82;
+        const bh = 36;
+        ctx.fillStyle = '#b92028';
+        ctx.fillRect(x + cardW - bw - 12, cardY + 12, bw, bh);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 ${count === 2 ? 20 : 18}px ${font}`;
+        writeLines(ctx, `-${disc}%`, x + cardW - 12 - bw / 2, cardY + 37, bw - 8, 1);
+      }
+
+      const bodyY = cardY + imgH;
+      const badgeText = it.status === 'RESERVED' ? 'Đã cọc' : (LBL?.status?.[it.status] || it.status || '—');
+      const badgeBg = it.status === 'RESERVED' ? gold : it.status === 'SOLD' ? '#526059' : green;
+      const badgeFg = it.status === 'RESERVED' ? green : '#ffffff';
+      const badgeW = count === 2 ? 118 : 100;
+      ctx.fillStyle = badgeBg;
+      ctx.fillRect(x + innerPad, bodyY + 16, badgeW, 34);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = badgeFg;
+      ctx.font = `700 ${count === 2 ? 17 : 15}px ${font}`;
+      writeLines(ctx, badgeText, x + innerPad + badgeW / 2, bodyY + 39, badgeW - 10, 1);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#48594f';
+      ctx.font = `700 ${count === 2 ? 18 : 15}px ${font}`;
+      writeLines(ctx, it.code || '—', x + cardW - innerPad, bodyY + 39, innerW - badgeW - 10, 1);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#18211c';
+      const titleSize = count === 2 ? 26 : 21;
+      const titleLineH = count === 2 ? 35 : 29;
+      ctx.font = `800 ${titleSize}px ${font}`;
+      const titleLines = count === 2 ? 2 : 3;
+      const titleCenter = bodyY + (count === 2 ? 102 : 108);
+      writeLines(ctx, it.title, x + innerPad, titleCenter, innerW, titleLines, titleLineH);
+
+      const spText = [it.species?.name || it.accessory_categories?.name || 'Tuyển chọn', [it.district, it.province].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+      ctx.fillStyle = '#48594f';
+      ctx.font = `600 ${count === 2 ? 18 : 15}px ${font}`;
+      const spY = bodyY + (count === 2 ? 170 : 182);
+      writeLines(ctx, spText, x + innerPad, spY, innerW, 2, count === 2 ? 24 : 21);
+
+      const priceY = bodyY + (count === 2 ? 236 : 244);
+      ctx.fillStyle = '#b92028';
+      ctx.font = `800 ${count === 2 ? 36 : 27}px ${font}`;
+      writeLines(ctx, it.priceLabel, x + innerPad, priceY, innerW, 1);
+      if (disc > 0 && it.origLabel) {
+        ctx.fillStyle = '#6f4906';
+        ctx.font = `600 ${count === 2 ? 18 : 15}px ${font}`;
+        writeLines(ctx, `Gốc ${it.origLabel} (-${disc}%)`, x + innerPad, priceY + (count === 2 ? 30 : 25), innerW, 1);
+      }
+
+      const divY = bodyY + (count === 2 ? 286 : 288);
+      ctx.strokeStyle = '#dcd7c7';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + innerPad, divY);
+      ctx.lineTo(x + cardW - innerPad, divY);
+      ctx.stroke();
+
+      const specs = compareSpecs(it, LBL);
+      const specTop = divY + 12;
+      const specAreaH = cardY + cardH - 14 - specTop;
+      const rowH = Math.floor(specAreaH / specs.length);
+      specs.forEach(([label, val], idx) => {
+        const ry = specTop + idx * rowH;
+        if (idx > 0) {
+          ctx.strokeStyle = '#efece2';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x + innerPad, ry);
+          ctx.lineTo(x + cardW - innerPad, ry);
+          ctx.stroke();
+        }
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#56645b';
+        ctx.font = `600 ${count === 2 ? 16 : 14}px ${font}`;
+        writeLines(ctx, label, x + innerPad, ry + (count === 2 ? 24 : 23), innerW, 1);
+        ctx.fillStyle = '#18211c';
+        ctx.font = `700 ${count === 2 ? 20 : 17}px ${font}`;
+        writeLines(ctx, val, x + innerPad, ry + Math.round(rowH * 0.62), innerW, 2, count === 2 ? 26 : 22);
+      });
+    }
+
+    // Footer
+    ctx.fillStyle = green;
+    ctx.fillRect(0, footerY, w, footerH);
+    const contactText = `Zalo duy nhất: ${contact.contact_name || 'Ms Phượng'} ${contact.hotline || '0985290542'}`;
+    const subText = `${location.host || 'chimcanhmienbac.vercel.app'}  •  Quay clip thực tế • Gửi xe toàn Miền Bắc`;
+    const textMaxW = showQr ? 830 : 980;
+    ctx.textAlign = showQr ? 'left' : 'center';
+    ctx.fillStyle = gold;
+    ctx.font = `800 34px ${font}`;
+    writeLines(ctx, contactText, showQr ? 46 : w / 2, footerY + 58, textMaxW, 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `500 20px ${font}`;
+    writeLines(ctx, subText, showQr ? 46 : w / 2, footerY + 100, textMaxW, 1);
+    if (showQr) drawQrOverlay(ctx, resolveCompareQr(items), 926, footerY + 13, 114);
+    return canvas;
+  }
+
+  async function openCompareCard({ listings, S, LBL, openModal, showToast, onBack }) {
+    const ic = window.CCMB_ICONS.icon;
+    const rows = Array.isArray(listings) ? listings.slice(0, 3) : [];
+    if (rows.length < 2 || rows.length > 3) {
+      return showToast('Chọn từ 2 đến 3 tin để xuất ảnh so sánh.', 'error');
+    }
+    const contact = S.getState().settings.contact || {};
+    const labels = LBL || window.CCMB_LABELS || {};
+    const items = rows.map(l => {
+      const disc = window.CCMBUtil?.discount(l) || 0;
+      return {
+        ...l,
+        discount: disc,
+        priceLabel: S.formatVND(l.price, l.price_negotiable),
+        origLabel: disc > 0 ? S.formatVND(l.original_price) : ''
+      };
+    });
+    const qrUrl = resolveCompareQr(items);
+    const isSpeciesQr = qrUrl.includes('/share?species=');
+    openModal(`
+      <div class="modal-head"><h3>Ảnh so sánh (${items.length} tin)</h3>
+        <button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${ic('x', 18)}</button>
+      </div>
+      <div class="sc-layout">
+        <div id="sc-compare-wrap" aria-live="polite"><span class="text-muted">Đang ghép ảnh so sánh…</span></div>
+        <div class="sc-controls">
+          <p class="text-muted" style="margin:0;">Tỷ lệ dọc <strong>1080 × 1350</strong> — so sánh song song gửi khách qua Zalo.</p>
+          <label class="checkbox-row" style="font-size:0.86rem;"><input type="checkbox" id="sc-compare-qr" checked /> Gắn mã QR (${isSpeciesQr ? 'lọc cùng loài' : 'trang chủ'})</label>
+          <p id="sc-compare-warn" role="status" hidden></p>
+          <a id="sc-compare-dl" class="btn btn-primary btn-lg" aria-disabled="true">Đang tạo PNG…</a>
+          ${onBack ? '<button type="button" class="btn btn-outline" id="sc-compare-back">Quay lại bảng so sánh</button>' : ''}
+        </div>
+      </div>`, 'modal-studio');
+
+    if (onBack) document.getElementById('sc-compare-back')?.addEventListener('click', onBack);
+    const qrCheck = document.getElementById('sc-compare-qr');
+    await mountPreview({
+      wrap: document.getElementById('sc-compare-wrap'), showToast,
+      download: document.getElementById('sc-compare-dl'),
+      warning: document.getElementById('sc-compare-warn'),
+      covers: items.map(it => it.images?.[0]),
+      paint: images => drawCompare(items, images, contact, labels, qrCheck.checked),
+      filename: () => items.map(listingSlug).join('-') + '-so-sanh',
+      description: `Ảnh so sánh ${items.length} tin`,
+      bind: refresh => qrCheck.addEventListener('change', () => refresh())
+    });
+  }
+
+  window.CCMBShareCard = { openShareCardModal, openBatch, openDepositSlip, openCareCard, openCompareCard };
 })();

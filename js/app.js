@@ -173,9 +173,16 @@
     if (!lbImages.length) return;
     drag = lastTap = null;
     setZoom(1);
-    lightboxImg.src = lbImages[lbIndex];
-    const neighbors = new Set([-1, 1].map(delta => lbImages[(lbIndex + delta + lbImages.length) % lbImages.length]));
-    neighbors.delete(lbImages[lbIndex]);
+    const current = lbImages[lbIndex];
+    lightboxImg.src = current.src;
+    lightboxImg.alt = current.alt || current.caption || 'Xem ảnh phóng to';
+    const capEl = document.getElementById('lb-caption');
+    if (capEl) {
+      capEl.textContent = current.caption || '';
+      capEl.hidden = !current.caption;
+    }
+    const neighbors = new Set([-1, 1].map(delta => lbImages[(lbIndex + delta + lbImages.length) % lbImages.length].src));
+    neighbors.delete(current.src);
     for (const src of neighbors) {
       const image = new Image();
       image.fetchPriority = 'low';
@@ -190,7 +197,16 @@
     if (next) next.style.display = showNav ? 'grid' : 'none';
   }
   function openLightbox(imagesOrSrc, startIdx = 0) {
-    lbImages = [].concat(imagesOrSrc).map(window.CCMBUtil.image).filter(Boolean);
+    lbImages = [].concat(imagesOrSrc).map(entry => {
+      const rawSrc = typeof entry === 'string' ? entry : entry?.src;
+      const src = window.CCMBUtil.image(rawSrc);
+      if (!src) return null;
+      return {
+        src,
+        caption: typeof entry === 'object' && entry?.caption ? String(entry.caption).trim() : '',
+        alt: typeof entry === 'object' && entry?.alt ? String(entry.alt).trim() : ''
+      };
+    }).filter(Boolean);
     if (!lbImages.length) return;
     rememberFocus(lightboxBackdrop);
     lbIndex = Math.max(0, Math.min(startIdx, lbImages.length - 1));
@@ -210,6 +226,8 @@
     if (lightboxBackdrop.contains(document.activeElement)) document.activeElement.blur();
     lightboxBackdrop.setAttribute('aria-hidden','true');
     lightboxBackdrop.classList.remove('open');
+    const capEl = document.getElementById('lb-caption');
+    if (capEl) { capEl.textContent = ''; capEl.hidden = true; }
     restoreFocus(lightboxBackdrop);
     document.removeEventListener('keydown', lightboxKeys);
     lbImages = [];
@@ -711,7 +729,7 @@
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
   // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
   const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
-  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb28';
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb29';
   const prefetched = new Set();
   function hint(event) {
     if (navigator.connection?.saveData) return;
@@ -761,12 +779,12 @@
   // Editor and Studio code are never needed to browse listings. Only constants below
   // can select a chunk, and a failed request can be retried without reloading the SPA.
   const features = {
-    matcher: 'js/features/matcher.js?v=20261230-ccmb28',
-    detail: 'js/views/detail.js?v=20261230-ccmb28',
-    systemStatus: 'js/features/system-status.js?v=20261230-ccmb28',
-    admin: 'js/features/admin-panel.js?v=20261230-ccmb28',
-    listing: 'js/features/listing.js?v=20261230-ccmb28',
-    studio: 'js/features/share-card.js?v=20261230-ccmb28'
+    matcher: 'js/features/matcher.js?v=20261230-ccmb29',
+    detail: 'js/views/detail.js?v=20261230-ccmb29',
+    systemStatus: 'js/features/system-status.js?v=20261230-ccmb29',
+    admin: 'js/features/admin-panel.js?v=20261230-ccmb29',
+    listing: 'js/features/listing.js?v=20261230-ccmb29',
+    studio: 'js/features/share-card.js?v=20261230-ccmb29'
   };
   function loadFeature(key) {
     if (!loading.has(key)) loading.set(key, new Promise((resolve, reject) => {
@@ -785,7 +803,7 @@
   const loadAdminPanel = () => Promise.all([loadFeature('admin'), loadFeature('systemStatus')]).then(() => window.CCMBAdmin);
   // Keep the same API for every entry point (cards, detail and the admin panel).
   const studio = {};
-  for (const method of ['openShareCardModal', 'openBatch', 'openDepositSlip', 'openCareCard']) {
+  for (const method of ['openShareCardModal', 'openBatch', 'openDepositSlip', 'openCareCard', 'openCompareCard']) {
     studio[method] = async options => {
       const ticket = revision;
       try {

@@ -1,10 +1,18 @@
-# chimcanhmienbac · V7 · Light Atelier
+# chimcanhmienbac · V8 · Light Atelier
 
 Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: https://chimcanhmienbac.vercel.app
 - Repo: https://github.com/Servampt/chimcanhmienbac · `main`, Vercel, không build step.
 - Liên hệ duy nhất: Ms Phượng · 0985290542 · https://zalo.me/0985290542 · tel:0985290542.
 - Đọc `site_settings.contact`; giá trị trống hoặc không khớp dùng thông tin chính thức trong `js/config.js`.
 - Chỉ giao dịch chim nuôi sinh sản hợp pháp. Không tạo tin, đánh giá, doanh số hay feedback giả.
+
+## V8 · Conversion Polish, Proof Gallery & Asset Integrity
+- So sánh (`Compare`): xuất ảnh PNG `1080×1350` song song 2–3 tin (CORS fallback, `bird_profile`, QR cùng loài `/share?species=...` hoặc trang chủ, footer Ms Phượng `0985290542`).
+- `#/admin` → Liên hệ & Báo cáo: ghép kèo chỉ đọc đối chiếu yêu cầu Đặt tìm chim với tin `APPROVED` (loài, khoảng giá, từ khóa) + nút `Copy Zalo kèm con khớp` (dùng `copyTextSafe`).
+- `#/yeu-thich`: nút `Copy báo giá danh sách` kèm tổng tạm tính chỉ cho các tin có giá cố định.
+- Feedback thật: Lightbox có chú thích + `Xem tất cả` mở lưới khi > 4 ảnh thật (giữ ẩn sạch khi DB trống).
+- `#/tin/:id`: nút `In / Lưu PDF hồ sơ` + bản in A4 1 trang gọn (ảnh chính + tối đa 2 ảnh phụ, thông số `bird_profile`, QR `/share?id=...`, hotline Ms Phượng).
+- Mobile `360–400px`: ẩn nút nổi khi có `.setup-banner` / `.mf-empty`, tăng đệm đáy footer. Kiểm toán tài nguyên `assets/` trong `scripts/verify.mjs` và nén lossless 4 OG PNG > 200 KB.
 
 ## V7 · Vận hành và theo dõi trên thiết bị
 - ADMIN → Bài đăng: thẻ chăm chim PNG 1080×1350, chọn 1–8 tin để in tem A4 (2×4), xem trước giảm 5–50% hoặc khôi phục giá. Không lưu ghi chú thẻ vào DB. Tổng quan dùng SVG từ dữ liệu đã tải, không suy diễn số lượt liên hệ.
@@ -16,7 +24,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `index.html`: khung tĩnh, metadata, JSON-LD `PetStore`/`LocalBusiness`, header/footer, modal, lightbox zoom `2.5x`, bottom nav.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`, `content-visibility: auto`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb28`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb29`.
 - `js/util.js`: sanitize URL/ảnh/video, tính giảm giá `original_price` (`-X%`).
 - `js/icons.js`, `js/config.js`, `js/supabase-client.js`, `js/store.js`: icons, cấu hình, Supabase JS v2, state/Auth/CRUD/Storage/cleanup/guides/bulk.
 - `js/app.js`: hash router, `startViewTransition`, prefetch route công khai (`#/clip`, `#/cam-nang`), lightbox zoom/pan, guard, tìm kiếm IME.
