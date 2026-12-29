@@ -436,6 +436,21 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     const list = loading ? [] : filtered(feed).sort(compare);
     const count = active(feed).length;
     byId('feed-count-text').textContent = loading ? 'Đang tải…' : st.error ? 'Chưa tải được tin' : `${list.length} tin`;
+    const swrEl = byId('swr-status');
+    if (swrEl) {
+      if (st.staleRefreshing) {
+        swrEl.hidden = false;
+        swrEl.className = 'swr-pill is-sync';
+        swrEl.textContent = 'Đang làm mới nền…';
+      } else if (st.cacheNotice) {
+        swrEl.hidden = false;
+        swrEl.className = 'swr-pill is-offline';
+        swrEl.innerHTML = `${esc(st.cacheNotice)} <button type="button" class="link-btn" data-retry-load>Tải lại</button>`;
+      } else {
+        swrEl.hidden = true;
+        swrEl.textContent = '';
+      }
+    }
     byId('feed-filter-btn').innerHTML = `${ic('sliders', 16)} Bộ lọc${count ? ` <b>${count}</b>` : ''}`;
     byId('fc-sort').value = feed.sort;
     root.querySelectorAll('[data-vmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vmode === feed.viewMode)));
@@ -459,6 +474,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     const place = feed.province === 'Tất cả' ? 'Miền Bắc' : feed.province;
     root.innerHTML = `<div class="mf-head">
       <div class="mf-heading"><h2>Tin đăng</h2><span class="tabular" id="feed-count-text" role="status" aria-live="polite" aria-atomic="true"></span>
+        <span id="swr-status" class="swr-pill" role="status" aria-live="polite" hidden></span>
         <button type="button" id="mf-place">${ic('mapPin', 15)}${esc(place)}${ic('chevronDown', 13)}</button></div>
       <button type="button" id="save-search-btn">${ic('bookmark', 16)} Lưu tìm kiếm</button>
       <div class="mf-tools">

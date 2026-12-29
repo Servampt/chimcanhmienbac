@@ -962,7 +962,7 @@
     const changed = identity !== next;
     identity = next;
     if (!initialized) {
-      if (reason === 'feed-preview' && !initialFeedShown && getRoute().path === '/') {
+      if ((reason === 'feed-preview' || reason === 'swr-hydrate') && !initialFeedShown && getRoute().path === '/') {
         initialFeedShown = true;
         return render();
       }
@@ -1014,6 +1014,7 @@
   });
 
   if (previousPath === '/' && filters.hash(filters.read(getRoute().params)) !== '#/') pendingAnchor = 'market-feed';
+  S.hydratePublicCache?.();
   render();
   S.init().then(() => {
     initialized = true;

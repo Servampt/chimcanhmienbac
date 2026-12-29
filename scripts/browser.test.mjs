@@ -410,7 +410,7 @@ async function run() {
     if(out)writeFileSync(join(out,'sizes.json'),JSON.stringify(snapshots,null,2));
     console.log('Mobile <40:',[...short]); console.log('Contrast:',contrast.size,[...contrast]);
     assert.equal(short.size,0); assert.deepEqual([...errors],[]); assert.equal(contrast.size,0);
-    console.log(`Chrome: ${routes.length} routes × 4 viewports OK`);
+    console.log(`Chrome: ${routes.length} routes × 5 viewports OK`);
   } finally { await browser.close(); server.close(); }
 }
 await run();

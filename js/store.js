@@ -87,11 +87,159 @@
     setItem(key, value) { try { localStorage.setItem(key, value); } catch {} },
     removeItem(key) { try { localStorage.removeItem(key); } catch {} }
   };
+  const SWR_KEY = 'ccmb_public_swr_v1';
+  const SWR_SCHEMA_VERSION = 1;
+  const SWR_MAX_AGE_MS = 30 * 60 * 1000;
+  const SWR_COMPACT_THRESHOLD = 1_200_000;
+  const SWR_MAX_BYTES = 1_500_000;
+  const PUBLIC_STATUSES = new Set(['APPROVED', 'RESERVED', 'SOLD']);
+  const PUBLIC_LISTING_KEYS = [
+    'id', 'code', 'user_id', 'item_type', 'species_id', 'accessory_category_id',
+    'title', 'description', 'price', 'original_price', 'price_negotiable',
+    'age_group', 'gender', 'bird_traits', 'bird_profile', 'stock_qty',
+    'province', 'district', 'ward', 'seller_type', 'status', 'is_pinned',
+    'images', 'video_url', 'view_count', 'favorite_count', 'contact_clicks',
+    'comments_locked', 'created_at', 'updated_at', 'species', 'accessory_categories'
+  ];
+
+  function sanitizePublicListing(row, stripBase64 = false) {
+    if (!row || typeof row !== 'object' || !PUBLIC_STATUSES.has(row.status)) return null;
+    const out = {};
+    for (const k of PUBLIC_LISTING_KEYS) {
+      if (row[k] !== undefined) out[k] = row[k];
+    }
+    if (Array.isArray(out.images) && stripBase64) {
+      out.images = out.images.filter((u) => typeof u === 'string' && !/^data:/i.test(u));
+    }
+    if (row.profiles && typeof row.profiles === 'object') {
+      out.profiles = {
+        id: row.profiles.id,
+        full_name: row.profiles.full_name,
+        avatar_url: row.profiles.avatar_url,
+        is_verified_seller: row.profiles.is_verified_seller,
+        sold_count: row.profiles.sold_count,
+        rating_avg: row.profiles.rating_avg,
+        rating_count: row.profiles.rating_count
+      };
+    }
+    return out;
+  }
+
+  function sanitizePublicGuide(g) {
+    if (!g || typeof g !== 'object' || g.is_published === false || !g.slug) return null;
+    return {
+      id: g.id, slug: g.slug, title: g.title, summary: g.summary, content: g.content,
+      cover_image: g.cover_image, category: g.category, related_species_id: g.related_species_id,
+      is_published: true, created_at: g.created_at, updated_at: g.updated_at
+    };
+  }
+
+  function buildPublicSnapshot(stripBase64 = false) {
+    return {
+      schemaVersion: SWR_SCHEMA_VERSION,
+      savedAt: Date.now(),
+      v3Ready: Boolean(state.v3Ready),
+      schemaReady: Boolean(state.schemaReady),
+      settings: {
+        brand: Object.assign({}, DEF.brand, state.settings.brand || {}),
+        contact: shopContact(state.settings.contact),
+        posting: Object.assign({}, DEF.posting, state.settings.posting || {}),
+        shipping_policy: JSON.parse(JSON.stringify(state.settings.shipping_policy || DEF.shipping_policy)),
+        youtube_channel_id: typeof state.settings.youtube_channel_id === 'string' ? state.settings.youtube_channel_id : ''
+      },
+      species: Array.isArray(state.species) ? state.species.map((s) => ({
+        id: s.id, name: s.name, slug: s.slug, image_url: s.image_url,
+        emoji: s.emoji, group_type: s.group_type, is_active: s.is_active, sort_order: s.sort_order
+      })) : [],
+      accessoryCategories: Array.isArray(state.accessoryCategories) ? state.accessoryCategories.map((c) => ({
+        id: c.id, name: c.name, slug: c.slug, icon: c.icon, is_active: c.is_active, sort_order: c.sort_order
+      })) : [],
+      locations: Array.isArray(state.locations) ? state.locations.map((l) => ({
+        id: l.id, province: l.province, district: l.district, is_featured: l.is_featured, sort_order: l.sort_order
+      })) : [],
+      listings: Array.isArray(state.listings) ? state.listings.map((r) => sanitizePublicListing(r, stripBase64)).filter(Boolean) : [],
+      guides: Array.isArray(state.guides) ? state.guides.map(sanitizePublicGuide).filter(Boolean) : []
+    };
+  }
+
+  function writePublicCache() {
+    if (!state.schemaReady) return false;
+    try {
+      let json = JSON.stringify(buildPublicSnapshot(false));
+      if (json.length > SWR_COMPACT_THRESHOLD) {
+        json = JSON.stringify(buildPublicSnapshot(true));
+      }
+      if (json.length > SWR_MAX_BYTES) return false;
+      localStorage.setItem(SWR_KEY, json);
+      state.cacheSavedAt = Date.now();
+      return true;
+    } catch { return false; }
+  }
+
+  function readPublicCache(now = Date.now()) {
+    const raw = storage.getItem(SWR_KEY);
+    if (!raw || raw.length > SWR_MAX_BYTES) return null;
+    try {
+      const snap = JSON.parse(raw);
+      if (!snap || typeof snap !== 'object') return null;
+      if (snap.schemaVersion !== SWR_SCHEMA_VERSION) return null;
+      if (!Number.isFinite(snap.savedAt)) return null;
+      const age = now - snap.savedAt;
+      if (age < -60_000 || age >= SWR_MAX_AGE_MS) return null;
+      if (!Array.isArray(snap.listings) || !Array.isArray(snap.species)) return null;
+      return snap;
+    } catch { return null; }
+  }
+
+  function invalidatePublicCache() {
+    storage.removeItem(SWR_KEY);
+    state.fromCache = false;
+    state.cacheSavedAt = 0;
+    state.cacheNotice = '';
+  }
+
+  function hydratePublicCache(now = Date.now()) {
+    if (!sb || state.ready) return false;
+    const snap = readPublicCache(now);
+    if (!snap) return false;
+    const listings = snap.listings.map((r) => sanitizePublicListing(r, false)).filter(Boolean);
+    if (!listings.length && !snap.guides?.length) return false;
+    const s = snap.settings && typeof snap.settings === 'object' ? snap.settings : {};
+    state.settings = {
+      brand: Object.assign({}, DEF.brand, s.brand || {}),
+      contact: shopContact(s.contact),
+      posting: Object.assign({}, DEF.posting, s.posting || {}),
+      shipping_policy: JSON.parse(JSON.stringify(s.shipping_policy || DEF.shipping_policy)),
+      youtube_channel_id: typeof s.youtube_channel_id === 'string' ? s.youtube_channel_id : ''
+    };
+    if (snap.species.length) state.species = snap.species;
+    if (Array.isArray(snap.accessoryCategories) && snap.accessoryCategories.length) state.accessoryCategories = snap.accessoryCategories;
+    if (Array.isArray(snap.locations) && snap.locations.length) state.locations = snap.locations;
+    state.listings = listings;
+    state.guides = Array.isArray(snap.guides) ? snap.guides.map(sanitizePublicGuide).filter(Boolean) : [];
+    state.v3Ready = Boolean(snap.v3Ready);
+    state.schemaReady = snap.schemaReady !== false;
+    state.ready = true;
+    state.loading = false;
+    state.error = null;
+    state.fromCache = true;
+    state.staleRefreshing = true;
+    state.cacheSavedAt = snap.savedAt;
+    state.cacheNotice = '';
+    applyAccentColor();
+    emit('swr-hydrate');
+    return true;
+  }
+
   const state = {
     live: Boolean(sb),
     ready: false,
     loading: Boolean(sb),
     schemaReady: false,
+    fromCache: false,
+    staleRefreshing: false,
+    cacheSavedAt: 0,
+    cacheNotice: '',
     error: null,
     session: null,
     authReady: false,
@@ -191,8 +339,9 @@
 
   let publicVersion = 0;
   let guideRequest;
+  let guidesFresh = false;
   async function ensureGuides() {
-    if (!sb || !state.v3Ready || state.guides.length) return;
+    if (!sb || !state.v3Ready || (state.guides.length && guidesFresh)) return;
     if (guideRequest) return guideRequest;
     const version = publicVersion;
     guideRequest = publicRead(() => sb.from('care_guides')
@@ -200,8 +349,13 @@
       .eq('is_published', true).order('created_at', { ascending: false }).limit(100))
       .then(({ data, error }) => {
         if (version !== publicVersion) return;
-        if (!error && Array.isArray(data)) state.guides = data;
-        else guideRequest = null;
+        if (!error && Array.isArray(data)) {
+          state.guides = data;
+          guidesFresh = true;
+          writePublicCache();
+        } else {
+          guideRequest = null;
+        }
       });
     return guideRequest;
   }
@@ -209,7 +363,12 @@
   async function refreshPublicData() {
     if (!sb) return;
     const version = ++publicVersion;
-    state.loading = true;
+    if (state.fromCache && state.listings.length) {
+      state.staleRefreshing = true;
+      state.cacheNotice = '';
+    } else {
+      state.loading = true;
+    }
     state.error = null;
     try {
       const settings = publicRead(() => sb.from('site_settings').select('key,value')).then(({data, error}) => {
@@ -277,21 +436,37 @@
       }
       state.feedbacksReady = !feedback.error && Array.isArray(feedback.data);
       state.feedbacks = state.feedbacksReady ? feedback.data.filter(item => item.image_url?.trim()) : [];
-      state.guides = [];
-      guideRequest = null;
       const list = response;
       if (list.error || !Array.isArray(list.data)) {
         if (list.error?.code === '42P01') state.schemaReady = false;
-        state.error = 'Chưa tải được danh sách tin. Vui lòng kiểm tra kết nối.';
+        if (state.fromCache && state.listings.length && list.error?.code !== '42P01') {
+          state.error = null;
+          state.cacheNotice = 'Đang hiển thị bản lưu tạm — chưa cập nhật được dữ liệu mới.';
+        } else {
+          state.error = 'Chưa tải được danh sách tin. Vui lòng kiểm tra kết nối.';
+        }
       } else {
         state.schemaReady = true;
         state.listings = list.data;
+        state.fromCache = false;
+        state.cacheNotice = '';
+        guidesFresh = false;
+        guideRequest = null;
+        if (!state.v3Ready) state.guides = [];
+        writePublicCache();
       }
     } catch {
-      if (version === publicVersion) state.error = 'Chưa tải được dữ liệu. Vui lòng thử lại.';
+      if (version === publicVersion) {
+        if (state.fromCache && state.listings.length) {
+          state.cacheNotice = 'Đang hiển thị bản lưu tạm — chưa cập nhật được dữ liệu mới.';
+        } else {
+          state.error = 'Chưa tải được dữ liệu. Vui lòng thử lại.';
+        }
+      }
     } finally {
       if (version === publicVersion) {
         state.loading = false;
+        state.staleRefreshing = false;
         state.ready = true;
         emit();
       }
@@ -434,6 +609,7 @@
 
   async function init() {
     applyAccentColor();
+    hydratePublicCache();
     if (!sb && typeof window.ccmbLoadSupabaseAsync === 'function') {
       sb = await window.ccmbLoadSupabaseAsync();
       if (!sb) sb = await window.ccmbLoadSupabaseAsync();
@@ -689,6 +865,7 @@
         const removed = oldMedia.filter((u) => !newMedia.has(u));
         if (removed.length) await removeStorageFilesBestEffort(removed);
       }
+      invalidatePublicCache();
       await Promise.all([refreshPublicData(), refreshUserData()]);
       return { ok: true, data };
     }
@@ -703,6 +880,7 @@
 
     const { data, error } = await sb.from('listings').insert(row).select(listingSelectCols()).single();
     if (error) return { ok: false, message: error.message };
+    invalidatePublicCache();
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true, data };
   }
@@ -719,6 +897,8 @@
       const row = rows.find(item => item.id === id);
       if (row) row.video_url = video_url;
     }
+    invalidatePublicCache();
+    writePublicCache();
     emit();
     return true;
   }
@@ -727,6 +907,7 @@
     if (!sb || !id) return { ok: false, message: 'Không thể cập nhật tin.' };
     const { error } = await sb.from('listings').update(patch).eq('id', id);
     if (error) return { ok: false, message: error.message };
+    invalidatePublicCache();
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true };
   }
@@ -1019,6 +1200,7 @@
       if (error || !data) break;
       saved++;
     }
+    invalidatePublicCache();
     await Promise.all([refreshPublicData(), refreshAdminData()]);
     const ok = saved === rows.length;
     return { ok, message: ok ? `Đã cập nhật giá ${saved} tin.` : `Đã lưu ${saved}/${rows.length} tin. Dừng tại tin ${rows[saved].code || rows[saved].id}. Vui lòng kiểm tra lại.` };
@@ -1035,6 +1217,7 @@
     if (!Object.keys(allowed).length) return { ok: false, message: 'Không có trường hợp lệ để cập nhật.' };
     const { error } = await sb.from('listings').update(allowed).in('id', cleanIds);
     if (error) return { ok: false, message: error.message };
+    invalidatePublicCache();
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true, message: `Đã cập nhật ${cleanIds.length} tin.` };
   }
@@ -1064,6 +1247,7 @@
       : await sb.from('care_guides').insert(row);
     if (res.error) return { ok: false, message: res.error.message };
     if (oldCover && oldCover !== row.cover_image) await removeStorageFilesBestEffort([oldCover]);
+    invalidatePublicCache();
     await Promise.all([refreshPublicData(), fetchAdminGuides()]);
     return { ok: true };
   }
@@ -1073,6 +1257,7 @@
     const { data, error } = await sb.from('care_guides').delete().eq('id', id).select('cover_image').single();
     if (error) return { ok: false, message: error.message };
     await removeStorageFilesBestEffort([data.cover_image], { table: 'care_guides', id });
+    invalidatePublicCache();
     await Promise.all([refreshPublicData(), fetchAdminGuides()]);
     return { ok: true };
   }
@@ -1112,6 +1297,7 @@
     const { data, error } = await sb.from('listings').delete().eq('id', id).select('images,video_url').single();
     if (error) return { ok: false, message: error.message };
     await removeStorageFilesBestEffort([...(Array.isArray(data.images) ? data.images : []), data.video_url], { table: 'listings', id });
+    invalidatePublicCache();
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true };
   }
@@ -1317,6 +1503,8 @@
     if (error) return { ok: false, message: error.message };
     state.settings[key] = key === 'youtube_channel_id' ? value : Object.assign({}, DEF[key] || {}, value);
     applyAccentColor();
+    invalidatePublicCache();
+    writePublicCache();
     emit();
     return { ok: true };
   }
@@ -1337,6 +1525,7 @@
       ? await sb.from('species').update(row).eq('id', item.id)
       : await sb.from('species').insert(row);
     if (res.error) return { ok: false, message: res.error.message };
+    invalidatePublicCache();
     await refreshPublicData();
     return { ok: true };
   }
@@ -1345,6 +1534,7 @@
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false };
     const { error } = await sb.from('species').delete().eq('id', id);
     if (error) return { ok: false, message: error.message };
+    invalidatePublicCache();
     await refreshPublicData();
     return { ok: true };
   }
@@ -1363,6 +1553,7 @@
       ? await sb.from('accessory_categories').update(row).eq('id', item.id)
       : await sb.from('accessory_categories').insert(row);
     if (res.error) return { ok: false, message: res.error.message };
+    invalidatePublicCache();
     await refreshPublicData();
     return { ok: true };
   }
@@ -1371,6 +1562,7 @@
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false };
     const { error } = await sb.from('accessory_categories').delete().eq('id', id);
     if (error) return { ok: false, message: error.message };
+    invalidatePublicCache();
     await refreshPublicData();
     return { ok: true };
   }
@@ -1387,6 +1579,7 @@
       ? await sb.from('locations').update(row).eq('id', item.id)
       : await sb.from('locations').insert(row);
     if (res.error) return { ok: false, message: res.error.message };
+    invalidatePublicCache();
     await refreshPublicData();
     return { ok: true };
   }
@@ -1395,6 +1588,7 @@
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false };
     const { error } = await sb.from('locations').delete().eq('id', id);
     if (error) return { ok: false, message: error.message };
+    invalidatePublicCache();
     await refreshPublicData();
     return { ok: true };
   }
@@ -1539,6 +1733,7 @@
     getUploadStatus: () => getUploadStatus(),
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     init, ensureGuides, refreshPublicData,
+    readPublicCache, writePublicCache, hydratePublicCache, invalidatePublicCache,
     revalidateSession,
     refresh: async () => { await Promise.all([refreshPublicData(), revalidateSession()]); },
     refreshAdminData,

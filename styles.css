@@ -1503,6 +1503,12 @@ body.has-compare .site-footer { padding-bottom:calc(var(--dock) + 70px) }
   figure,blockquote,dl > div,.dt-price-row { break-inside:avoid }
   p { orphans:3; widows:3 }
 }
+
+/* V9: SWR status pill */
+.swr-pill { display:inline-flex; align-items:center; gap:6px; font-size:.76rem; font-weight:600; padding:3px 9px; border-radius:999px; background:var(--primary-soft); color:var(--primary); border:1px solid var(--border) }
+.swr-pill.is-offline { background:#fff7e6; color:#6f4906; border-color:#ead29a }
+.swr-pill .link-btn { font-size:.76rem; font-weight:700; text-decoration:underline; min-height:28px }
+@media (max-width:640px) { .swr-pill .link-btn { min-height:40px } }
 }
 
 .about-faq { min-width:0; overflow-wrap:anywhere }
