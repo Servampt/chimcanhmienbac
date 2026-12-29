@@ -729,6 +729,7 @@
           <div id="yt-results" aria-live="polite"></div>
         </details>
         <div class="admin-toolbar">
+          <button type="button" class="btn btn-outline btn-sm" id="adm-showroom-btn">Xem dạng trình chiếu</button>
           <button type="button" class="btn btn-outline btn-sm" data-caption-batch>Copy bài lô chim hôm nay</button>
           <input class="input" id="adm-lq" placeholder="Tìm mã tin, tiêu đề, khu vực..." value="${esc(listingFilter.q)}" />
           <select class="select" id="adm-ls">
@@ -799,6 +800,10 @@
         </div>
       `;
       bindYouTube(body, allListings, ui);
+      document.getElementById('adm-showroom-btn')?.addEventListener('click', () => {
+        const approved = filtered.filter((l) => l.status === 'APPROVED');
+        ui.openShowroom?.(approved);
+      });
       body.querySelectorAll('[data-caption]').forEach(btn => btn.onclick = () => {
         const row = allListings.find(l => l.id === btn.dataset.caption);
         if (row) ui.copyText(caption([row], S), 'Đã sao chép bài rao.');

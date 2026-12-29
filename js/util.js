@@ -61,3 +61,45 @@ window.CCMBUtil = (() => {
   }
   return Object.freeze({ safeUrl, absoluteUrl, zaloUrl, image, video, discount, priceExtra });
 })();
+
+// Personal visitor notes stored strictly on the visitor's own device (never sent to DB).
+window.CCMBNotes = (() => {
+  const KEY = 'ccmb_personal_notes_v1';
+  const MAX_LEN = 120;
+  const MAX_ENTRIES = 100;
+  function load() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(KEY) || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const clean = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (k && typeof v === 'string' && v.trim()) clean[k] = v.trim().slice(0, MAX_LEN);
+      }
+      return clean;
+    } catch { return {}; }
+  }
+  function save(map) {
+    try {
+      const entries = Object.entries(map).slice(-MAX_ENTRIES);
+      localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(entries)));
+      return true;
+    } catch { return false; }
+  }
+  function get(id) {
+    if (!id) return '';
+    return Object.hasOwn(load(), id) ? load()[id] : '';
+  }
+  function set(id, rawText) {
+    if (!id) return { ok: false, value: '' };
+    const value = String(rawText ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_LEN);
+    const map = load();
+    if (!value) delete map[id];
+    else { delete map[id]; map[id] = value; }
+    const ok = save(map);
+    return { ok, value };
+  }
+  function remove(id) { return set(id, ''); }
+  function all() { return load(); }
+  function count() { return Object.keys(load()).length; }
+  return Object.freeze({ MAX_LEN, get, set, remove, all, count });
+})();

@@ -3,6 +3,9 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
   const { getContactLinks } = window.CCMBSocial;
   const { zaloUrl } = window.CCMBUtil;
   let accessoryId = '';
+  let accessoryQuery = '';
+  let accessoryPrice = null;
+  let accessoryComposing = false;
   let profileTab = 'my_listings';
 
   function renderNotFound(kind = 'page') {
@@ -35,7 +38,13 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
     const catalog = window.CCMBCatalog;
     const st = S.getState();
     const cats = st.accessoryCategories.filter((c) => c.is_active !== false);
-    const items = st.listings.filter((l) => l.item_type === 'ACCESSORY' && (!accessoryId || l.accessory_category_id === accessoryId));
+    const items = st.listings.filter((l) =>
+      l.item_type === 'ACCESSORY' &&
+      (!accessoryId || l.accessory_category_id === accessoryId) &&
+      (!accessoryPrice || window.CCMBFilters.inRange(accessoryPrice, l.price)) &&
+      (!accessoryQuery.trim() || window.CCMBSearch.matchesListing(l, accessoryQuery, st.species))
+    );
+    const accIntent = accessoryQuery.trim() ? window.CCMBSearch.parseIntent(accessoryQuery, st.species) : null;
     appEl.innerHTML = `
       <section class="section fade-in">
         <div class="container">
@@ -51,13 +60,47 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
             <button class="tab-btn ${!accessoryId ? 'active' : ''}" data-acat="">Tất cả (${st.listings.filter((l) => l.item_type === 'ACCESSORY').length})</button>
             ${cats.map((c) => `<button class="tab-btn ${accessoryId === c.id ? 'active' : ''}" data-acat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
           </div>
-          <div class="accessory-mode">${catalog.switcher(ic, mode)}</div>
+          <div class="accessory-tools">
+            <input type="search" class="input" id="acc-search" maxlength="200" value="${esc(accessoryQuery)}" placeholder="Tìm phụ kiện không dấu, tầm giá (vd: long duoi 500k)…" aria-label="Tìm phụ kiện" />
+            ${catalog.switcher(ic, mode)}
+          </div>
+          ${accIntent?.price ? `<div class="intent-bar mt-1" id="acc-intent-bar">
+            <span class="intent-label">Áp dụng nhanh:</span>
+            <button type="button" class="intent-chip is-primary" id="acc-apply-price">${esc(accIntent.price.label)}</button>
+          </div>` : accessoryPrice ? `<div class="mf-chips mt-1">
+            <button type="button" id="acc-clear-price">${esc(accessoryPrice.label)} ${ic('x', 13)}</button>
+          </div>` : ''}
           ${items.length
             ? `<div class="${mode === 'list' ? 'listing-list' : 'listing-grid'}">${items.map(l => mode === 'list' ? catalog.row(l, { S, esc, ic, LBL }) : renderCard(l, 'grid')).join('')}</div>`
-            : `<div class="empty-state"><div class="emoji">${ic('cage', 30)}</div><h3>Chưa có phụ kiện nào trong mục này</h3><p>Hãy là người đầu tiên đăng bán hoặc quay lại sau nhé.</p></div>`}
+            : `<div class="empty-state"><div class="emoji">${ic('cage', 30)}</div><h3>Chưa có phụ kiện nào phù hợp</h3><p>${accessoryQuery || accessoryPrice ? 'Thử bỏ bộ lọc giá hoặc đổi từ khóa khác.' : 'Hãy là người đầu tiên đăng bán hoặc quay lại sau nhé.'}</p></div>`}
         </div>
       </section>
     `;
+    const searchEl = document.getElementById('acc-search');
+    const applyAccSearch = (e) => {
+      if (accessoryComposing || e?.isComposing) return;
+      const { selectionStart, selectionEnd } = searchEl;
+      accessoryQuery = searchEl.value;
+      renderAccessories(mode);
+      const next = document.getElementById('acc-search');
+      if (next) {
+        next.focus({ preventScroll: true });
+        try { next.setSelectionRange(selectionStart, selectionEnd); } catch {}
+      }
+    };
+    searchEl?.addEventListener('compositionstart', () => { accessoryComposing = true; });
+    searchEl?.addEventListener('compositionend', (e) => { accessoryComposing = false; applyAccSearch(e); });
+    searchEl?.addEventListener('input', applyAccSearch);
+    document.getElementById('acc-apply-price')?.addEventListener('click', () => {
+      if (!accIntent?.price) return;
+      accessoryPrice = accIntent.price;
+      accessoryQuery = accIntent.remainder || '';
+      renderAccessories(mode);
+    });
+    document.getElementById('acc-clear-price')?.addEventListener('click', () => {
+      accessoryPrice = null;
+      renderAccessories(mode);
+    });
     appEl.querySelectorAll('[data-acat]').forEach((b) => b.addEventListener('click', () => {
       accessoryId = b.getAttribute('data-acat');
       renderAccessories(mode);
@@ -364,11 +407,14 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
     const subtotalLine = priced.length
       ? `Tạm tính (${priced.length} tin có giá): ${subtotal.toLocaleString('vi-VN')} đ${negotiableCount ? ` (+ ${negotiableCount} tin thương lượng)` : ''}`
       : '';
-    const buildQuoteText = () => {
+    const notesMap = window.CCMBNotes?.all?.() || {};
+    const hasNotes = available.some((l) => Boolean(notesMap[l.id]));
+    const buildQuoteText = (includeNotes = false) => {
       const lines = available.map((l, i) => {
         const disc = window.CCMBUtil?.discount?.(l) || 0;
         const priceStr = S.formatVND(l.price, l.price_negotiable) + (disc > 0 ? ` (gốc ${S.formatVND(l.original_price)}, -${disc}%)` : '');
-        return `${i + 1}. [${l.code || l.id}] ${l.title} — ${priceStr}\n   ${location.origin}/share?id=${encodeURIComponent(l.id)}`;
+        const noteLine = includeNotes && notesMap[l.id] ? `\n   Ghi chú: ${notesMap[l.id]}` : '';
+        return `${i + 1}. [${l.code || l.id}] ${l.title} — ${priceStr}${noteLine}\n   ${location.origin}/share?id=${encodeURIComponent(l.id)}`;
       });
       return [
         `Chào ${contact.contact_name}, mình xin báo giá danh sách quan tâm:`,
@@ -392,20 +438,25 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
               <button type="button" id="favorites-copy-quote" class="btn btn-primary">${ic('copy', 16)} Copy báo giá danh sách</button>
               <a id="favorites-zalo" class="btn btn-zalo" href="${esc(zaloUrl(contact))}" target="_blank" rel="noopener noreferrer">${ic('zalo',18)} Mở Zalo gửi ${esc(contact.contact_name)}</a>
             </div>
+            ${hasNotes ? `<label class="checkbox-row fav-note-opt"><input type="checkbox" id="favorites-include-notes" checked /> Đính kèm ghi chú cá nhân khi copy</label>` : ''}
             <small>${available.length} tin đang còn hàng${subtotalLine ? ` • <strong class="tabular">${esc(subtotalLine)}</strong>` : ''}</small>
           </div>` : ''}
           ${favList.length
-            ? `<div class="listing-grid">${favList.map((l) => renderCard(l, 'grid')).join('')}</div>`
+            ? `<div class="listing-grid">${favList.map((l) => {
+              const note = notesMap[l.id] || '';
+              return `<div class="fav-card-wrap">${renderCard(l, 'grid')}${note ? `<p class="fav-note-chip"><strong>Ghi chú riêng:</strong> ${esc(note)}</p>` : ''}</div>`;
+            }).join('')}</div>`
             : `<div class="empty-state"><div class="emoji">${ic('heart', 28)}</div><h3>Chưa có tin yêu thích</h3><p>Hãy bấm biểu tượng trái tim trên tin chim bạn ưng ý để lưu lại xem sau.</p><a href="#/" class="btn btn-primary mt-2">Về chợ chim</a></div>`}
         </div>
       </section>
     `;
     bindCardActions(appEl);
+    const shouldIncludeNotes = () => Boolean(document.getElementById('favorites-include-notes')?.checked);
     document.getElementById('favorites-copy-quote')?.addEventListener('click', () => {
-      copyText(buildQuoteText(), `Đã sao chép báo giá ${available.length} tin — dán gửi Zalo nhé!`);
+      copyText(buildQuoteText(shouldIncludeNotes()), `Đã sao chép báo giá ${available.length} tin — dán gửi Zalo nhé!`);
     });
     document.getElementById('favorites-zalo')?.addEventListener('click', () => {
-      copyText(buildQuoteText(), 'Đã sao chép báo giá danh sách. Dán vào Zalo để gửi.');
+      copyText(buildQuoteText(shouldIncludeNotes()), 'Đã sao chép báo giá danh sách. Dán vào Zalo để gửi.');
       available.forEach(l => {
         try { S.trackContactClick?.(l.id, 'zalo')?.catch?.(() => {}); } catch {}
       });

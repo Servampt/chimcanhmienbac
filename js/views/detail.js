@@ -197,6 +197,22 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         <button type="button" class="link-btn" id="dt-inquiry-btn">${ic('message', 14)} Copy lời nhắn &amp; mã tin</button>
         <button type="button" class="link-btn" id="dt-report-btn">${ic('flag', 14)} Báo cáo</button>
       </div>
+      ${(() => {
+        const note = window.CCMBNotes?.get(l.id) || '';
+        const maxLen = window.CCMBNotes?.MAX_LEN || 120;
+        return `<div class="dt-note-box mt-2" id="dt-note-box">
+          <div class="flex-between">
+            <label for="dt-note-input"><strong>Ghi chú riêng của bạn</strong></label>
+            <small class="text-muted tabular" id="dt-note-count">${note.length}/${maxLen}</small>
+          </div>
+          <input type="text" class="input" id="dt-note-input" maxlength="${maxLen}" value="${esc(note)}" placeholder="VD: giọng kép, hỏi lại cuối tuần…" autocomplete="off" />
+          <div class="dt-note-actions">
+            <button type="button" class="btn btn-sm btn-outline" id="dt-note-save">Lưu ghi chú</button>
+            <button type="button" class="btn btn-sm btn-outline" id="dt-note-clear" ${note ? '' : 'hidden'}>Xóa</button>
+            <small class="text-muted">Chỉ lưu trên máy này</small>
+          </div>
+        </div>`;
+      })()}
       ${isAdmin && l.admin_note ? `<div class="admin-note-box mt-2"><strong>Ghi chú nội bộ (chỉ Admin thấy):</strong><div>${esc(l.admin_note)}</div></div>` : ''}
     </aside>`;
   }
@@ -281,6 +297,28 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
       window.CCMBShareCard?.openDepositSlip?.({ listing: l, S, openModal, closeModal, showToast });
     });
     appEl.querySelector('#dt-inquiry-btn').addEventListener('click', () => copyText(payload, 'Đã sao chép lời nhắn và link tin đăng.'));
+    const noteInput = appEl.querySelector('#dt-note-input');
+    const noteCount = appEl.querySelector('#dt-note-count');
+    const noteSave = appEl.querySelector('#dt-note-save');
+    const noteClear = appEl.querySelector('#dt-note-clear');
+    if (noteInput && window.CCMBNotes) {
+      const maxLen = window.CCMBNotes.MAX_LEN;
+      noteInput.addEventListener('input', () => {
+        if (noteCount) noteCount.textContent = `${noteInput.value.length}/${maxLen}`;
+      });
+      const persist = (text) => {
+        const res = window.CCMBNotes.set(l.id, text);
+        noteInput.value = res.value;
+        if (noteCount) noteCount.textContent = `${res.value.length}/${maxLen}`;
+        if (noteClear) noteClear.hidden = !res.value;
+        showToast(res.ok ? (res.value ? 'Đã lưu ghi chú riêng trên máy bạn.' : 'Đã xóa ghi chú riêng.') : 'Không thể lưu ghi chú trên trình duyệt này.', res.ok ? 'success' : 'error');
+      };
+      noteSave?.addEventListener('click', () => persist(noteInput.value));
+      noteInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); persist(noteInput.value); }
+      });
+      noteClear?.addEventListener('click', () => persist(''));
+    }
     appEl.querySelector('#dt-export-card-btn')?.addEventListener('click', () => {
       window.CCMBShareCard?.openShareCardModal?.({ listing: l, S, openModal, showToast });
     });

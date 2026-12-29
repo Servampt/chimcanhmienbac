@@ -3,7 +3,7 @@ window.CCMBFilters = (() => {
   const defaults = Object.freeze({
     q: '', item_type: '', species_id: '', accessory_category_id: '', province: 'Hà Nội', district: '',
     priceMin: '', priceMax: '', age_group: '', gender: '', seller_type: '', onlyAvailable: false,
-    hasVideo: false, sort: 'newest', viewMode: 'grid'
+    hasVideo: false, recent7: false, onSale: false, sort: 'newest', viewMode: 'grid'
   });
   const sorts = { newest: 'Tin mới nhất', price_asc: 'Giá thấp → cao', price_desc: 'Giá cao → thấp', views: 'Xem nhiều nhất' };
   // VND is integral. Preserve the old strict endpoints and exclude unpriced listings.
@@ -33,7 +33,8 @@ window.CCMBFilters = (() => {
       species_id: id('species', st.species), accessory_category_id: id('category', st.accessoryCategories),
       district: get('district').trim().slice(0, 80), age_group: pick('age', ['CHICK', 'ADULT', 'BOI', 'THUAN']),
       gender: pick('gender', ['MALE', 'FEMALE', 'PAIR']), seller_type: flag('shopOnly') ? 'SHOP' : pick('seller', ['SHOP', 'PERSONAL']),
-      onlyAvailable: flag('inStock'), hasVideo: flag('hasVideo'), sort: pick('sort', Object.keys(sorts)) || defaults.sort,
+      onlyAvailable: flag('inStock'), hasVideo: flag('hasVideo'), recent7: flag('recent7'), onSale: flag('onSale'),
+      sort: pick('sort', Object.keys(sorts)) || defaults.sort,
       viewMode: get('view') === 'list' ? 'list' : 'grid', priceMin: amount(get('priceMin')), priceMax: amount(get('priceMax')) };
     const province = get('province').trim();
     if (/^[\p{L}\p{M} .-]{1,32}$/u.test(province)) f.province = province;
@@ -51,13 +52,223 @@ window.CCMBFilters = (() => {
     const values = { q: f.q, type: f.item_type, species: f.species_id, category: f.accessory_category_id,
       province: f.province !== defaults.province && f.province, district: f.district, priceMin: f.priceMin, priceMax: f.priceMax,
       age: f.age_group, gender: f.gender, shopOnly: f.seller_type === 'SHOP' && '1', seller: f.seller_type === 'PERSONAL' && 'PERSONAL',
-      hasVideo: f.hasVideo && '1', inStock: f.onlyAvailable && '1', sort: f.sort !== defaults.sort && f.sort,
+      hasVideo: f.hasVideo && '1', inStock: f.onlyAvailable && '1', recent7: f.recent7 && '1', onSale: f.onSale && '1',
+      sort: f.sort !== defaults.sort && f.sort,
       view: f.viewMode === 'list' && 'list' };
     for (const [key, value] of Object.entries(values)) if (value) params.set(key, value);
     const search = params.toString();
     return search ? '#/?' + search : '#/';
   }
   return Object.freeze({ defaults, sorts, bands, query, read, hash, amount, inRange });
+})();
+
+// Smart Vietnamese search (diacritic-insensitive, common abbreviations, natural price intents).
+// Uses bounded linear regexes without nested quantifiers to prevent ReDoS.
+window.CCMBSearch = (() => {
+  const norm = (val) => String(val ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd').toLowerCase().trim().replace(/\s+/g, ' ');
+  const compact = (val) => norm(val).replace(/[^a-z0-9]/g, '');
+
+  const ALIASES = [
+    ['chaomao', 'chao mao'],
+    ['cugay', 'cu gay'],
+    ['hutmat', 'hut mat'],
+    ['chichchoe', 'chich choe'],
+    ['choe than', 'chich choe'],
+    ['choe lua', 'chich choe'],
+    ['choe', 'chich choe'],
+    ['vanhkhuyen', 'vanh khuyen'],
+    ['khuyen', 'vanh khuyen'],
+    ['bocau', 'bo cau'],
+    ['hoangyen', 'hoang yen'],
+    ['yenhot', 'yen hot'],
+    ['tieumi', 'tieu mi'],
+    ['sonca', 'son ca'],
+    ['hongtuoc', 'hong tuoc'],
+    ['bachthanh', 'bach thanh'],
+    ['cutcanh', 'cut canh']
+  ];
+
+  const UNIT_RE = '(?:trieu|tr|cu|nghin|ngan|k)';
+  const NUM_RE = '\\d+(?:[.,]\\d+)?';
+
+  function parseUnit(numStr, unit) {
+    const u = String(unit || '').toLowerCase();
+    let raw = String(numStr || '').trim();
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(raw) && !u) return Number(raw.replace(/\./g, ''));
+    raw = raw.replace(',', '.');
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    if (/^(?:trieu|tr|cu)$/.test(u)) return Math.round(n * 1_000_000);
+    if (/^(?:k|nghin|ngan)$/.test(u)) return Math.round(n * 1_000);
+    if (n >= 10_000) return Math.round(n);
+    return null;
+  }
+
+  const fmtVnd = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
+  const round1k = (n) => Math.max(1000, Math.round(n / 1000) * 1000);
+
+  function parsePrice(rawText) {
+    const raw = norm(rawText).slice(0, 200);
+    if (!raw) return null;
+    const clean = raw
+      .replace(/\b0\d{8,10}\b/g, ' ')
+      .replace(/(\d+)\s*(tr|c)\s*(\d{1,3})\b/g, '$1.$3$2');
+
+    // Range: "500k-1tr", "500 - 1 trieu", "1tr den 2tr5"
+    const rangeM = clean.match(new RegExp(`(${NUM_RE})\\s*(${UNIT_RE})?\\s*(?:-|–|—|~|den|toi)\\s*(${NUM_RE})\\s*(${UNIT_RE})\\b`));
+    if (rangeM) {
+      const [, aStr, aUnitRaw, bStr, bUnit] = rangeM;
+      let aUnit = aUnitRaw || bUnit;
+      const aNum = Number(aStr.replace(',', '.'));
+      if (!aUnitRaw && /^(?:trieu|tr|cu)$/.test(bUnit) && aNum >= 50) aUnit = 'k';
+      const a = parseUnit(aStr, aUnit);
+      const b = parseUnit(bStr, bUnit);
+      if (a && b) {
+        const min = Math.min(a, b), max = Math.max(a, b);
+        return { priceMin: String(min), priceMax: String(max), mode: 'range', matched: rangeM[0], label: `${fmtVnd(min)} – ${fmtVnd(max)}` };
+      }
+    }
+
+    // Under: "duoi 1tr5", "<= 2 trieu"
+    const underM = clean.match(new RegExp(`(?:duoi|<=|<|khong qua|toi da)\\s*(${NUM_RE})\\s*(${UNIT_RE})\\b`));
+    if (underM) {
+      const v = parseUnit(underM[1], underM[2]);
+      if (v) return { priceMin: '1', priceMax: String(v), mode: 'under', matched: underM[0], label: `≤ ${fmtVnd(v)}` };
+    }
+
+    // Over: "tren 3 trieu", "tu 2tr"
+    const overM = clean.match(new RegExp(`(?:tren|>=|>|tu|toi thieu)\\s*(${NUM_RE})\\s*(${UNIT_RE})\\b`));
+    if (overM) {
+      const v = parseUnit(overM[1], overM[2]);
+      if (v) return { priceMin: String(v), priceMax: '', mode: 'over', matched: overM[0], label: `≥ ${fmtVnd(v)}` };
+    }
+
+    // Approx: "tam 2 trieu", "khoang 1tr5", "quanh 800k"
+    const approxM = clean.match(new RegExp(`(?:tam|khoang|quanh|gia|~)\\s*(${NUM_RE})\\s*(${UNIT_RE})\\b`));
+    if (approxM) {
+      const v = parseUnit(approxM[1], approxM[2]);
+      if (v) {
+        const min = round1k(v * 0.75), max = round1k(v * 1.25);
+        return { priceMin: String(min), priceMax: String(max), mode: 'approx', target: v, matched: approxM[0], label: `Tầm ${fmtVnd(v)} (${fmtVnd(min)} – ${fmtVnd(max)})` };
+      }
+    }
+
+    // Bare explicit price unit: e.g. "1tr5", "500k", "2 trieu"
+    const bareM = clean.match(new RegExp(`(?:^|\\s)(${NUM_RE})\\s*(${UNIT_RE})(?=\\s|$)`));
+    if (bareM) {
+      const v = parseUnit(bareM[1], bareM[2]);
+      if (v && v >= 10_000) {
+        const min = round1k(v * 0.75), max = round1k(v * 1.25);
+        return { priceMin: String(min), priceMax: String(max), mode: 'approx', target: v, matched: bareM[0].trim(), label: `Tầm ${fmtVnd(v)}` };
+      }
+    }
+
+    return null;
+  }
+
+  function hasPhrase(haystack, phrase) {
+    if (!haystack || !phrase) return false;
+    const esc = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${esc}(?:$|[^a-z0-9])`).test(haystack);
+  }
+
+  function expandAliases(text) {
+    let out = norm(text);
+    for (const [alias, target] of ALIASES) {
+      if (hasPhrase(out, alias) && alias !== target) {
+        const esc = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        out = out.replace(new RegExp(`(^|[^a-z0-9])${esc}(?=$|[^a-z0-9])`, 'g'), `$1${target}`);
+      }
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  function findSpecies(text, speciesList = []) {
+    if (!text || !Array.isArray(speciesList) || !speciesList.length) return null;
+    const cleaned = norm(text);
+    const expanded = expandAliases(cleaned);
+    const cands = speciesList
+      .filter((s) => s && s.is_active !== false && s.name)
+      .map((s) => ({
+        species: s,
+        normName: norm(s.name),
+        slugName: norm(String(s.slug || '').replace(/-/g, ' ')),
+        compactName: compact(s.name)
+      }))
+      .sort((a, b) => b.normName.length - a.normName.length);
+
+    for (const c of cands) {
+      if ((c.normName && (hasPhrase(expanded, c.normName) || hasPhrase(cleaned, c.normName))) ||
+          (c.slugName && hasPhrase(expanded, c.slugName)) ||
+          (c.compactName.length >= 4 && hasPhrase(cleaned, c.compactName))) {
+        return { species: c.species, matchedNorm: c.normName, matchedCompact: c.compactName };
+      }
+    }
+    return null;
+  }
+
+  function parseIntent(rawQuery, speciesList = []) {
+    const raw = String(rawQuery ?? '').slice(0, 200);
+    const price = parsePrice(raw);
+    let textWithoutPrice = norm(raw).replace(/(\d+)\s*(tr|c)\s*(\d{1,3})\b/g, '$1.$3$2');
+    if (price?.matched) {
+      textWithoutPrice = textWithoutPrice.replace(price.matched, ' ').replace(/\s+/g, ' ').trim();
+    }
+    const spHit = findSpecies(textWithoutPrice, speciesList);
+    let remainder = textWithoutPrice;
+    if (spHit) {
+      const remAliases = ALIASES.filter(([, target]) => target === spHit.matchedNorm).map(([a]) => a);
+      const stripList = [spHit.matchedNorm, ...remAliases].sort((a, b) => b.length - a.length);
+      for (const term of stripList) {
+        const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        // Keep trailing modifiers like "than" / "lua" from "choe than"
+        if (term === 'choe than') { remainder = remainder.replace(new RegExp(`(^|[^a-z0-9])choe than(?=$|[^a-z0-9])`, 'g'), '$1than'); continue; }
+        if (term === 'choe lua') { remainder = remainder.replace(new RegExp(`(^|[^a-z0-9])choe lua(?=$|[^a-z0-9])`, 'g'), '$1lua'); continue; }
+        remainder = remainder.replace(new RegExp(`(^|[^a-z0-9])${esc}(?=$|[^a-z0-9])`, 'g'), '$1 ');
+      }
+      remainder = remainder.replace(/\s+/g, ' ').trim();
+    }
+    const tokens = remainder ? remainder.split(' ').filter(Boolean) : [];
+    const parts = [];
+    if (spHit?.species?.name) parts.push(spHit.species.name);
+    if (price?.label) parts.push(price.label);
+    return {
+      raw,
+      price,
+      species: spHit?.species || null,
+      remainder,
+      tokens,
+      hasIntent: Boolean(price || spHit?.species),
+      summary: parts.join(' • ')
+    };
+  }
+
+  function matchesListing(l, rawQuery, speciesList = []) {
+    const q = norm(rawQuery);
+    if (!q) return true;
+    const intent = parseIntent(rawQuery, speciesList);
+    if (intent.price && !window.CCMBFilters.inRange(intent.price, l.price)) return false;
+
+    const spName = l.species?.name || '';
+    const spCompact = compact(spName);
+    const haystack = norm([
+      l.code, l.title, l.description, l.bird_traits, l.province, l.district,
+      spName, spCompact, l.accessory_categories?.name
+    ].join(' '));
+
+    if (intent.species) {
+      const spOk = l.species_id === intent.species.id || hasPhrase(haystack, norm(intent.species.name));
+      if (!spOk) return false;
+      return intent.tokens.every((tok) => haystack.includes(tok));
+    }
+
+    const expanded = intent.price ? intent.remainder : expandAliases(q);
+    if (!expanded) return Boolean(intent.price);
+    return expanded.split(' ').every((tok) => haystack.includes(tok));
+  }
+
+  return Object.freeze({ norm, compact, parsePrice, parseIntent, matchesListing, expandAliases });
 })();
 
 // Preserve the existing view=list links and share one preference across both catalogs.
@@ -118,7 +329,7 @@ window.CCMBAlerts = (() => {
 })();
 
 // Home feed: the drawer edits a private draft until the visitor applies it.
-window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, openMatcher, showToast, copyText,
+window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, openAuthModal, openMatcher, openShowroom, showToast, copyText,
   renderSetupNotice, renderCard, bindCardActions, normalize, matches, renderHome, openLocationPicker, syncFilters }) {
   const PAGE_SIZE = 20;
   const { defaults, sorts, bands, amount, inRange, hash } = window.CCMBFilters;
@@ -137,13 +348,22 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     return Object.keys(bands).find(key => bands[key][1] === f.priceMin && bands[key][2] === f.priceMax) || 'custom';
   }
 
+  function isRecent7(l) {
+    const ts = Date.parse(l?.created_at);
+    const now = Date.now();
+    return Number.isFinite(ts) && ts <= now + 86400_000 && (now - ts) <= 7 * 86400_000;
+  }
+
   function filtered(f) {
     const { listings } = S.getState();
     const query = normalize(f.q);
     const exact = ['item_type', 'species_id', 'accessory_category_id', 'district', 'age_group', 'gender', 'seller_type'].filter(key => f[key]);
     return listings.filter(l => (f.province === 'Tất cả' || l.province === f.province)
       && exact.every(key => l[key] === f[key]) && (!f.onlyAvailable || (l.status === 'APPROVED' && l.stock_qty !== 0))
-      && (!f.hasVideo || window.CCMBUtil.video(l.video_url)) && inRange(f, l.price) && (!query || matches(l, query)));
+      && (!f.hasVideo || window.CCMBUtil.video(l.video_url))
+      && (!f.recent7 || isRecent7(l))
+      && (!f.onSale || window.CCMBUtil.discount(l) > 0)
+      && inRange(f, l.price) && (!query || matches(l, f.q)));
   }
 
   function compare(a, b) {
@@ -197,6 +417,8 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     return `<div class="mf-fields">${selects}${bounds}</div><div class="mf-toggles">
       ${toggle('onlyAvailable', 'available', 'Còn hàng', 'checkCircle')}
       ${toggle('hasVideo', 'video', 'Có video', 'video')}
+      ${toggle('recent7', 'recent7', 'Mới về 7 ngày<span class="mf-qcount"></span>', 'clock')}
+      ${toggle('onSale', 'onSale', 'Đang giảm giá<span class="mf-qcount"></span>', 'tag')}
       ${toggle('seller_type', 'shop', 'Shop chính chủ', 'shieldCheck', 'SHOP')}
       ${toggle('seller_type', 'personal', 'Cá nhân', 'user', 'PERSONAL')}
     </div>`;
@@ -250,7 +472,7 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
       f.priceMax && 'Đến ' + Number(f.priceMax).toLocaleString('vi-VN') + 'đ'].filter(Boolean).join(' · ');
     const labels = { q: `“${f.q}”`, seller_type: f.seller_type === 'SHOP' ? 'Shop chính chủ' : 'Cá nhân',
       priceRange: range === 'custom' ? price : prices[range], sort: sorts[f.sort],
-      onlyAvailable: 'Còn hàng', hasVideo: 'Có video' };
+      onlyAvailable: 'Còn hàng', hasVideo: 'Có video', recent7: 'Mới về 7 ngày', onSale: 'Đang giảm giá' };
     return active(f).map(key => {
       const items = fields[key]?.[2];
       const label = esc(labels[key] || (items && Object.hasOwn(items, f[key]) ? items[f[key]] : f[key]));
@@ -455,6 +677,37 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
     byId('fc-sort').value = feed.sort;
     root.querySelectorAll('[data-vmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vmode === feed.viewMode)));
     syncControls(byId('mf-bar'), feed);
+    // Show real counts on quick filters (never invent counts).
+    const baseScope = st.listings.filter(l => feed.province === 'Tất cả' || l.province === feed.province);
+    const r7Count = baseScope.filter(isRecent7).length;
+    const saleCount = baseScope.filter(l => window.CCMBUtil.discount(l) > 0).length;
+    root.querySelectorAll('input[name="recent7"]').forEach(el => {
+      const span = el.parentElement.querySelector('.mf-qcount');
+      if (span) span.textContent = r7Count > 0 ? ` (${r7Count})` : '';
+    });
+    root.querySelectorAll('input[name="onSale"]').forEach(el => {
+      const span = el.parentElement.querySelector('.mf-qcount');
+      if (span) span.textContent = saleCount > 0 ? ` (${saleCount})` : '';
+    });
+    // Render smart search quick-apply chip bar if intent detected.
+    const intentBar = byId('mf-intent');
+    if (intentBar) {
+      const intent = feed.q ? window.CCMBSearch.parseIntent(feed.q, st.species) : null;
+      if (intent?.hasIntent) {
+        const btns = [`<button type="button" class="intent-chip is-primary" data-apply-intent="all">${esc(intent.summary)}</button>`];
+        if (intent.species && intent.price) {
+          btns.push(`<button type="button" class="intent-chip" data-apply-intent="species">${esc(intent.species.name)}</button>`);
+          btns.push(`<button type="button" class="intent-chip" data-apply-intent="price">${esc(intent.price.label)}</button>`);
+        }
+        intentBar.hidden = false;
+        intentBar.innerHTML = `<span class="intent-label">Áp dụng nhanh:</span>${btns.join('')}`;
+      } else {
+        intentBar.hidden = true;
+        intentBar.replaceChildren();
+      }
+    }
+    const showroomBtn = byId('feed-showroom-btn');
+    if (showroomBtn) showroomBtn.disabled = loading || !list.some(l => l.status === 'APPROVED');
     const activeSpecies = feed.species_id ? st.species.find(sp => sp.id === feed.species_id) : null;
     const copySpeciesBtn = activeSpecies
       ? `<button type="button" id="mf-copy-species-link" data-species-key="${esc(activeSpecies.slug || activeSpecies.id)}">${ic('copy', 14)}<span>Copy link loài</span></button>`
@@ -478,11 +731,13 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
         <button type="button" id="mf-place">${ic('mapPin', 15)}${esc(place)}${ic('chevronDown', 13)}</button></div>
       <button type="button" id="save-search-btn">${ic('bookmark', 16)} Lưu tìm kiếm</button>
       <div class="mf-tools">
+        <button type="button" class="btn btn-outline btn-sm" id="feed-showroom-btn" title="Xem dạng trình chiếu">${ic('play', 14)}<span>Xem dạng trình chiếu</span></button>
         <button type="button" id="feed-filter-btn" aria-haspopup="dialog"></button>
         <select id="fc-sort" aria-label="Sắp xếp">${options(sorts)}</select>
         ${window.CCMBCatalog.switcher(ic, feed.viewMode)}
       </div>
       </div><div id="mf-bar">${controls(false)}</div>
+      <div class="intent-bar" id="mf-intent" hidden></div>
       <div class="mf-chips" id="mf-active"></div><div id="mf-saved"></div><div id="feed-results-wrap"></div>`;
     byId('save-search-btn').onclick = saveSearch;
     byId('mf-place').onclick = openLocationPicker;
@@ -497,6 +752,28 @@ window.CCMB_Feed = function ({ S, LBL, feed, esc, ic, openModal, closeModal, ope
       const button = e.target.closest('button');
       if (!button) return;
       if (button.id === 'mf-save-filter') return saveFilter();
+      if (button.id === 'feed-showroom-btn') {
+        const approved = filtered(feed).sort(compare).filter(l => l.status === 'APPROVED');
+        return openShowroom?.(approved);
+      }
+      if (button.dataset.applyIntent) {
+        const intent = window.CCMBSearch.parseIntent(feed.q, S.getState().species);
+        const mode = button.dataset.applyIntent;
+        const next = { ...feed };
+        if ((mode === 'all' || mode === 'species') && intent.species) {
+          next.item_type = 'BIRD';
+          next.species_id = intent.species.id;
+          next.accessory_category_id = '';
+        }
+        if ((mode === 'all' || mode === 'price') && intent.price) {
+          next.priceMin = intent.price.priceMin;
+          next.priceMax = intent.price.priceMax;
+        }
+        next.q = mode === 'all' ? intent.remainder : (mode === 'price' ? (intent.species ? intent.species.name + ' ' : '') + intent.remainder : intent.remainder);
+        next.q = next.q.trim();
+        byId('mf-bar').dataset.custom = '';
+        return apply(next);
+      }
       const { mfRemove, vmode } = button.dataset;
       if (mfRemove || button.matches('#fc-clear-btn, #empty-clear-filter')) {
         const next = { ...feed };

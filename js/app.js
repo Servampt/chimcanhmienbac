@@ -533,9 +533,11 @@
   }
 
   // Share small dependencies explicitly. No ES modules or runtime loader required.
-  const normalize = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, 'd').toLowerCase().trim().replace(/\s+/g, ' ');
+  const normalize = (value) => window.CCMBSearch
+    ? window.CCMBSearch.norm(value)
+    : String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim().replace(/\s+/g, ' ');
   function matches(l, query) {
+    if (window.CCMBSearch) return window.CCMBSearch.matchesListing(l, query, S.getState().species);
     const text = normalize([l.code, l.title, l.description, l.bird_traits, l.province, l.district,
       l.species?.name, l.accessory_categories?.name].join(' '));
     return normalize(query).split(' ').every(word => text.includes(word));
@@ -553,6 +555,21 @@
       matcher ??= window.CCMB_Matcher(ui);
       matcher();
     } catch { showToast('Chưa tải được trợ lý. Vui lòng thử lại.', 'error'); }
+  };
+  ui.openShowroom = async (listings, startIndex = 0) => {
+    const ticket = revision;
+    const approved = (Array.isArray(listings) ? listings : []).filter((l) => l && l.status === 'APPROVED');
+    if (!approved.length) {
+      return showToast('Chưa có tin đang bán phù hợp để trình chiếu.', 'info');
+    }
+    try {
+      await loadFeature('showroom');
+      if (ticket !== revision || !window.CCMB_Showroom) return;
+      window.CCMB_Showroom.open({
+        listings: approved, startIndex, S, LBL, ic, esc,
+        copyText: copyTextSafe, buildInquiryMessage: ui.buildInquiryMessage, showToast
+      });
+    } catch { showToast('Chưa tải được chế độ trình chiếu. Vui lòng thử lại.', 'error'); }
   };
   const { renderHome, updateFeedListOnly, unmount: unmountHome, renderFeedback, bindFeedback, renderRecentSection } = window.CCMB_Home(ui);
   Object.assign(ui, { renderFeedback, bindFeedback, renderRecentSection });
@@ -639,6 +656,22 @@
       location.hash = '#/tin/' + encodeURIComponent(item.row.id);
       return;
     }
+    if (item?.type === 'intent') {
+      const intent = item.intent;
+      if (intent.species) {
+        feed.item_type = 'BIRD';
+        feed.species_id = intent.species.id;
+        feed.accessory_category_id = '';
+      }
+      if (intent.price) {
+        feed.priceMin = intent.price.priceMin;
+        feed.priceMax = intent.price.priceMax;
+      }
+      feed.q = intent.remainder || '';
+      searchInput.value = feed.q;
+      revealHome('market-feed');
+      return;
+    }
     if (item?.row) {
       feed.species_id = item.type === 'species' ? item.row.id : '';
       feed.accessory_category_id = item.type === 'category' ? item.row.id : '';
@@ -659,13 +692,25 @@
       options = [...terms.map(term => ({ type: 'recent', term })), { type: 'clear' }];
     } else {
       const st = S.getState();
+      const intent = window.CCMBSearch ? window.CCMBSearch.parseIntent(searchInput.value, st.species) : null;
       const categories = [...st.species.map(row => ({ row, type: 'species' })),
         ...st.accessoryCategories.map(row => ({ row, type: 'category' }))];
-      options = categories.filter(({ row }) => row.is_active !== false && normalize(row.name).includes(key)).slice(0,5);
-      options.push(...st.listings.filter(l => matches(l,key)).slice(0,5).map(row => ({ row, type: 'listing' })), { type: 'all' });
+      options = [];
+      if (intent?.hasIntent && (intent.price || (intent.species && intent.tokens.length === 0))) {
+        options.push({ type: 'intent', intent });
+      }
+      options.push(...categories.filter(({ row }) => row.is_active !== false && normalize(row.name).includes(key)).slice(0,5));
+      options.push(...st.listings.filter(l => matches(l, searchInput.value)).slice(0,5).map(row => ({ row, type: 'listing' })), { type: 'all' });
     }
-    palette.innerHTML = options.map(({ row, type, term }, i) => {
+    palette.innerHTML = options.map(({ row, type, term, intent }, i) => {
       const photo = window.CCMBUtil.image(row?.images?.[0] || row?.image_url);
+      if (type === 'intent') {
+        return `<div id="suggest-${i}" role="option" aria-selected="false" data-option="${i}" class="suggest-intent">
+          ${ic('sparkles', 18)}
+          <span>Áp dụng nhanh: <strong>${esc(intent.summary)}</strong></span>
+          ${ic('arrowRight', 15)}
+        </div>`;
+      }
       return `<div id="suggest-${i}" role="option" aria-selected="false" data-option="${i}">
         ${photo ? `<img decoding="async" src="${esc(photo)}" alt="">` : ic(type === 'category' ? 'cage' : ['all', 'recent', 'clear'].includes(type) ? 'search' : 'bird', 19)}
         <span>${esc(term || row?.title || row?.name || (type === 'clear' ? 'Xóa lịch sử tìm kiếm' : 'Xem tất cả kết quả'))}</span>
@@ -780,6 +825,7 @@
   // can select a chunk, and a failed request can be retried without reloading the SPA.
   const features = {
     matcher: 'js/features/matcher.js?v=20261230-ccmb29',
+    showroom: 'js/features/showroom.js?v=20261230-ccmb29',
     detail: 'js/views/detail.js?v=20261230-ccmb29',
     systemStatus: 'js/features/system-status.js?v=20261230-ccmb29',
     admin: 'js/features/admin-panel.js?v=20261230-ccmb29',
