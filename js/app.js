@@ -711,7 +711,7 @@
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
   // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
   const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
-  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb27';
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb28';
   const prefetched = new Set();
   function hint(event) {
     if (navigator.connection?.saveData) return;
@@ -761,12 +761,12 @@
   // Editor and Studio code are never needed to browse listings. Only constants below
   // can select a chunk, and a failed request can be retried without reloading the SPA.
   const features = {
-    matcher: 'js/features/matcher.js?v=20261230-ccmb27',
-    detail: 'js/views/detail.js?v=20261230-ccmb27',
-    systemStatus: 'js/features/system-status.js?v=20261230-ccmb27',
-    admin: 'js/features/admin-panel.js?v=20261230-ccmb27',
-    listing: 'js/features/listing.js?v=20261230-ccmb27',
-    studio: 'js/features/share-card.js?v=20261230-ccmb27'
+    matcher: 'js/features/matcher.js?v=20261230-ccmb28',
+    detail: 'js/views/detail.js?v=20261230-ccmb28',
+    systemStatus: 'js/features/system-status.js?v=20261230-ccmb28',
+    admin: 'js/features/admin-panel.js?v=20261230-ccmb28',
+    listing: 'js/features/listing.js?v=20261230-ccmb28',
+    studio: 'js/features/share-card.js?v=20261230-ccmb28'
   };
   function loadFeature(key) {
     if (!loading.has(key)) loading.set(key, new Promise((resolve, reject) => {
@@ -938,12 +938,18 @@
 
   window.CCMBSocial?.mountFloatingContact?.(S);
   let identity = '';
-  let initialized = false;
-  S.subscribe((st) => {
+  let initialized = false, initialFeedShown = false;
+  S.subscribe((st, reason) => {
     const next = `${st.user?.id || ''}:${st.user?.role || ''}`;
     const changed = identity !== next;
     identity = next;
-    if (!initialized) return updateChrome();
+    if (!initialized) {
+      if (reason === 'feed-preview' && !initialFeedShown && getRoute().path === '/') {
+        initialFeedShown = true;
+        return render();
+      }
+      return updateChrome();
+    }
     if (changed) {
       closeModal();
       closeLightbox();
@@ -996,7 +1002,7 @@
     if (document.activeElement === searchInput) suggest();
     if (needsAccount(getRoute().path)) return render();
     const tag = document.activeElement?.tagName;
-    if (!appEl.querySelector('.route-loading,.dt-loading-path') && getRoute().path !== '/' && (modalBackdrop.classList.contains('open') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag))) {
+    if (!appEl.querySelector('.route-loading,.dt-loading-path') && (initialFeedShown || getRoute().path !== '/') && (modalBackdrop.classList.contains('open') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag))) {
       updateChrome();
       return;
     }

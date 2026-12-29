@@ -1,5 +1,5 @@
 // Only handle a failed storefront navigation. Never intercept API or asset requests.
-const cacheName = 'ccmb-offline-20261230-ccmb27';
+const cacheName = 'ccmb-offline-20261230-ccmb28';
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(cacheName);
   await cache.addAll(['/offline.html', '/assets/icon-192.png'].map(url => new Request(url, { cache: 'reload' })));

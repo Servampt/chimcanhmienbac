@@ -60,6 +60,10 @@ function fixture(paths = [path]) {
         delete() { deleting = true; return query; },
         abortSignal() { return query; }, in() { return query; }, limit() { return query; },
         then(resolve) {
+          if (table === 'listings' && options.reads) {
+            options.reads.push(fields);
+            if (options.reads.length === 1 && options.failOnce) return resolve({error:{message:'Failed to fetch'}});
+          }
           if (options.stall === table) return;
           resolve(options.offline === table ? { error: { message: 'offline' } } : { data: rows[table] || [] });
         },
@@ -347,4 +351,23 @@ test('YouTube update requires ADMIN and unchanged previous URL, including null',
   assert.equal(await attach(null), false);
   assert.deepEqual(rows.listings[0], { ...original, video_url: 'https://www.youtube.com/watch?v=fixture1234' });
   assert.deepEqual(state.adminListings[0], rows.listings[0]);
+});
+
+
+test('first feed recovers from a network failure before a stalled auxiliary request finishes', async () => {
+  const {context,store,state,options,rows}=fixture();
+  context.setTimeout=(fn,ms)=>setTimeout(fn,ms/50);
+  state.ready=false;
+  rows.listings.push(listing('first'));
+  options.reads=[];
+  options.failOnce=true;
+  options.stall='customer_feedbacks';
+  let emitted=false;
+  store.subscribe(st=>{if(st.ready && !st.loading && st.listings.length) emitted=true;});
+  const pending=store.refreshPublicData();
+  await new Promise(resolve=>setTimeout(resolve,70));
+  assert(emitted);
+  await pending;
+  assert.equal(options.reads.length,2);
+  assert(!state.error);
 });

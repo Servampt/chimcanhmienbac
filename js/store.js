@@ -129,9 +129,9 @@
     adminGuides: []
   };
 
-  function emit() {
+  function emit(reason) {
     listeners.forEach((fn) => {
-      try { fn(state); } catch (e) { console.error(e); }
+      try { fn(state, reason); } catch (e) { console.error(e); }
     });
   }
 
@@ -230,8 +230,8 @@
       ];
       // Give the version flag a short head start. A stalled settings request must not
       // consume the listings budget. Never request optional columns without the flag.
-      let compatible;
-      const listings = publicRead(async signal => {
+      let previewTimer;
+      const readListings = () => publicRead(async signal => {
         let timer;
         await Promise.race([settings, new Promise(resolve => { timer = setTimeout(resolve, 400); })]);
         clearTimeout(timer);
@@ -239,14 +239,38 @@
           .order('is_pinned', { ascending: false }).order('created_at', { ascending: false }).limit(200).abortSignal(signal);
         const extended = state.v3Ready;
         const result = await selectListingsWithFallback(query);
-        if (!result.error && Array.isArray(result.data)) compatible = result;
-        await settings;
-        if (signal.aborted || version !== publicVersion || extended || !state.v3Ready || result.error) return result;
-        // A late flag can enrich a successful compatibility read, but not discard it.
-        const enriched = await selectListingsWithFallback(query);
-        return enriched.error ? result : enriched;
+        return { ...result, extended };
       });
+      const listings = (async () => {
+        let result = await readListings();
+        // Only retry transient reads, never authorization or schema failures.
+        if (version === publicVersion && result.error && (result.status >= 500 ||
+            /fetch|network|offline|load failed|timeout|hết thời gian/i.test(result.error.message))) {
+          await new Promise(resolve => setTimeout(resolve, 350));
+          if (version === publicVersion) result = await readListings();
+        }
+        if (version !== publicVersion || result.error || !Array.isArray(result.data)) return result;
+        // Avoid a second paint on fast connections, but don't block the first feed on metadata.
+        if (!state.ready && result.data.length) previewTimer = setTimeout(() => {
+          if (version !== publicVersion || state.ready) return;
+          Object.assign(state, { listings: result.data, schemaReady: true, ready: true, loading: false });
+          emit('feed-preview');
+        }, 100);
+        await settings;
+        if (version !== publicVersion || result.extended || !state.v3Ready || !result.data.length) return result;
+        // A late version flag must not trigger another download of all inline images.
+        const extra = await publicRead(() => sb.from('listings').select('id,original_price,bird_profile')
+          .in('status', ['APPROVED', 'RESERVED', 'SOLD']).order('is_pinned', { ascending: false })
+          .order('created_at', { ascending: false }).limit(200), 3000);
+        if (extra.error || !Array.isArray(extra.data)) return result;
+        const byId = new Map(extra.data.map(row => [row.id, row]));
+        return { data: result.data.map(row => {
+          const details = byId.get(row.id);
+          return details ? { ...row, original_price: details.original_price, bird_profile: details.bird_profile } : row;
+        }) };
+      })();
       const [, response, species, accessories, locations, feedback] = await Promise.all([settings, listings, ...catalog]);
+      clearTimeout(previewTimer);
       if (version !== publicVersion) return;
       for (const [key, result] of Object.entries({species, accessoryCategories: accessories, locations})) {
         if (!result.error && Array.isArray(result.data) && result.data.length) state[key] = result.data;
@@ -255,7 +279,7 @@
       state.feedbacks = state.feedbacksReady ? feedback.data.filter(item => item.image_url?.trim()) : [];
       state.guides = [];
       guideRequest = null;
-      const list = response.error && compatible ? compatible : response;
+      const list = response;
       if (list.error || !Array.isArray(list.data)) {
         if (list.error?.code === '42P01') state.schemaReady = false;
         state.error = 'Chưa tải được danh sách tin. Vui lòng kiểm tra kết nối.';
@@ -412,6 +436,7 @@
     applyAccentColor();
     if (!sb && typeof window.ccmbLoadSupabaseAsync === 'function') {
       sb = await window.ccmbLoadSupabaseAsync();
+      if (!sb) sb = await window.ccmbLoadSupabaseAsync();
       state.live = Boolean(sb);
     }
     if (!sb) {
