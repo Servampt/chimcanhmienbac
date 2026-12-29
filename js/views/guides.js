@@ -40,8 +40,67 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
 
   function readingLabel(text) {
     const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
-    if (words < 180) return 'Cẩm nang ngắn';
-    return `Đọc ~${Math.max(2, Math.round(words / 180))} phút`;
+    if (!words) return '';
+    return `~${Math.max(1, Math.ceil(words / 200))} phút đọc`;
+  }
+
+  let progressCleanup = null;
+  function unmountProgress() {
+    if (progressCleanup) {
+      progressCleanup();
+      progressCleanup = null;
+    }
+  }
+  function mountProgress() {
+    unmountProgress();
+    if (!document.createElement || !document.body) return;
+    const bar = document.createElement('div');
+    bar.id = 'guide-progress-bar';
+    bar.className = 'guide-progress-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(bar);
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const article = document.querySelector('.guide-article');
+      if (!article) { bar.style.transform = 'scaleX(0)'; return; }
+      const rect = article.getBoundingClientRect();
+      const total = Math.max(1, article.offsetHeight - window.innerHeight * 0.55);
+      const passed = Math.max(0, Math.min(total, -rect.top + window.innerHeight * 0.15));
+      bar.style.transform = `scaleX(${(passed / total).toFixed(4)})`;
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    update();
+    progressCleanup = () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+      bar.remove();
+    };
+  }
+
+  function findRelatedBirds(guide, st) {
+    const speciesList = Array.isArray(st.species) ? st.species : [];
+    const matchedIds = new Set();
+    if (guide.related_species_id) matchedIds.add(guide.related_species_id);
+    const guideText = normalize([guide.slug?.replaceAll('-', ' '), guide.title].filter(Boolean).join(' '));
+    for (const sp of speciesList) {
+      if (!sp?.id) continue;
+      const spNorm = normalize(sp.name);
+      const spSlug = normalize(String(sp.slug || '').replaceAll('-', ' '));
+      const hit = (term) => {
+        if (!term || term.length < 3) return false;
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(guideText);
+      };
+      if (hit(spNorm) || hit(spSlug)) matchedIds.add(sp.id);
+    }
+    if (!matchedIds.size) return [];
+    return (Array.isArray(st.listings) ? st.listings : [])
+      .filter((l) => l && l.status === 'APPROVED' && l.item_type === 'BIRD' && matchedIds.has(l.species_id))
+      .slice(0, 4);
   }
 
   function renderInline(raw) {
@@ -90,14 +149,17 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
         closeList();
         const text = h2[1].trim();
         const id = 'sec-' + (toc.length + 1) + '-' + normalize(text).replace(/[^a-z0-9]+/g, '-').slice(0, 32);
-        toc.push({ id, text });
+        toc.push({ id, text, level: 2 });
         html.push(`<h2 id="${esc(id)}">${renderInline(text)}</h2>`);
         continue;
       }
       const h3 = line.match(/^###\s+(.+)$/);
       if (h3) {
         closeList();
-        html.push(`<h3>${renderInline(h3[1].trim())}</h3>`);
+        const text = h3[1].trim();
+        const id = 'sec-' + (toc.length + 1) + '-' + normalize(text).replace(/[^a-z0-9]+/g, '-').slice(0, 32);
+        toc.push({ id, text, level: 3 });
+        html.push(`<h3 id="${esc(id)}">${renderInline(text)}</h3>`);
         continue;
       }
       const li = line.match(/^[-*]\s+(.+)$/);
@@ -127,10 +189,8 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
     const { html, toc } = parseMarkdown(guide.content);
     const readText = readingLabel(guide.content);
     const cover = resolveCover(guide, st);
-    const sp = guide.related_species_id ? st.species.find((s) => s.id === guide.related_species_id) : null;
-    const related = guide.related_species_id
-      ? st.listings.filter((l) => ['APPROVED', 'RESERVED'].includes(l.status) && (l.species_id === guide.related_species_id || l.item_type === 'ACCESSORY')).slice(0, 4)
-      : [];
+    const sp = guide.related_species_id ? (st.species || []).find((s) => s.id === guide.related_species_id) : null;
+    const related = findRelatedBirds(guide, st);
     const shareUrl = `${location.origin}/share?guide=${encodeURIComponent(guide.slug)}`;
     const c = st.settings.contact || {};
     const allGuides = Array.isArray(st.guides) ? st.guides : [];
@@ -150,13 +210,13 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
         <div class="guide-meta">
           ${guide.category ? `<span class="badge badge-shop">${esc(guide.category)}</span>` : ''}
           ${sp ? `<span class="badge badge-muted">${esc(sp.name)}</span>` : ''}
-          <span class="text-muted">${ic('clock', 14)} ${esc(readText)}</span>
+          ${readText ? `<span class="text-muted">${ic('clock', 14)} ${esc(readText)}</span>` : ''}
           ${guide.updated_at ? `<span class="text-muted">Cập nhật ${esc(new Date(guide.updated_at).toLocaleDateString('vi-VN'))}</span>` : ''}
         </div>
         <h1>${esc(guide.title)}</h1>
         ${guide.summary ? `<p class="guide-lead">${esc(guide.summary)}</p>` : ''}
         ${cover ? `<figure class="guide-cover"><img src="${esc(cover)}" alt="${esc(guide.title)}" /></figure>` : ''}
-        ${toc.length >= 2 ? `<nav class="guide-toc" aria-label="Mục lục"><strong>Nội dung chính</strong><ol>${toc.map((t) => `<li><a href="#${esc(t.id)}" data-toc-id="${esc(t.id)}">${esc(t.text)}</a></li>`).join('')}</ol></nav>` : ''}
+        ${toc.length >= 3 ? `<nav class="guide-toc" aria-label="Mục lục"><strong>Mục lục bài viết</strong><ol>${toc.map((t) => `<li class="${t.level === 3 ? 'toc-sub' : ''}"><a href="#${esc(t.id)}" data-toc-id="${esc(t.id)}">${esc(t.text)}</a></li>`).join('')}</ol></nav>` : ''}
         <div class="guide-prose">${html}</div>
         <div class="guide-cta-box">
           <div>
@@ -166,8 +226,8 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
           <a href="${esc(util.zaloUrl(c))}" target="_blank" rel="noopener noreferrer" class="btn btn-zalo">${ic('zalo', 17)} Zalo ${esc(c.hotline || '0985290542')}</a>
         </div>
       </article>
-      ${related.length ? `<section class="mt-4">
-        <div class="section-head"><div><h2>Chim &amp; Phụ kiện liên quan đang bán</h2><p>Gợi ý thực tế từ chợ chimcanhmienbac</p></div></div>
+      ${related.length ? `<section class="mt-4 guide-related-birds">
+        <div class="section-head"><div><h2>Chim liên quan đang sẵn hàng</h2><p>Gợi ý thực tế khớp nội dung bài từ chimcanhmienbac</p></div></div>
         <div class="listing-grid">${related.map((l) => renderCard(l, 'grid')).join('')}</div>
       </section>` : ''}
       ${relatedGuides.length ? `<section class="mt-4 guide-related-sec">
@@ -179,7 +239,7 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
             return `<a class="guide-mag-card" href="#/cam-nang/${encodeURIComponent(g.slug)}">
               <div class="guide-mag-img"><img src="${esc(gCover)}" alt="${esc(g.title)}" decoding="async" /></div>
               <div class="guide-mag-body">
-                <div class="guide-meta">${g.category ? `<span class="badge badge-shop">${esc(g.category)}</span>` : ''}<small class="text-muted">${esc(gRead)}</small></div>
+                <div class="guide-meta">${g.category ? `<span class="badge badge-shop">${esc(g.category)}</span>` : ''}${gRead ? `<small class="text-muted">${esc(gRead)}</small>` : ''}</div>
                 <h3>${esc(g.title)}</h3>
                 ${g.summary ? `<p>${esc(g.summary)}</p>` : ''}
               </div>
@@ -190,10 +250,12 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
     </div></section>`;
 
     bindCardActions(appEl);
+    mountProgress();
     document.getElementById('guide-share-btn')?.addEventListener('click', () => copyText(shareUrl, 'Đã sao chép link chia sẻ bài viết!'));
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     appEl.querySelectorAll('[data-toc-id]').forEach((a) => a.addEventListener('click', (e) => {
       e.preventDefault();
-      document.getElementById(a.dataset.tocId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById(a.dataset.tocId)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
     }));
   }
 
@@ -274,7 +336,8 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
     }));
   }
 
-  return function renderGuides(slug = '') {
+  function renderGuides(slug = '') {
+    unmountProgress();
     if (slug) {
       const target = (S.getState().guides || []).find((g) => g.slug === slug);
       if (target) return renderArticle(target);
@@ -286,5 +349,10 @@ window.CCMB_Guides = function ({ S, appEl, esc, ic, copyText, renderCard, bindCa
       return;
     }
     renderHub();
-  };
+  }
+  renderGuides.unmount = unmountProgress;
+  renderGuides.parseMarkdown = parseMarkdown;
+  renderGuides.readingLabel = readingLabel;
+  renderGuides.findRelatedBirds = findRelatedBirds;
+  return renderGuides;
 };

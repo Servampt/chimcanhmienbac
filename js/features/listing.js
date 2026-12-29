@@ -96,9 +96,12 @@
           </div>
 
           <form id="ccmb-listing-form" class="card-panel">
-            <div id="lf-draft" class="mb-2" hidden>
-              <span>Đã khôi phục bản nháp • <button class="link-btn" id="lf-clear-draft" type="button">Xóa nháp</button></span>
-              <small>Ảnh từ máy cần được chọn lại.</small>
+            <div id="lf-draft" class="draft-banner mb-2" role="status" aria-live="polite" hidden>
+              <span id="lf-draft-text"></span>
+              <div class="flex-gap">
+                <button class="btn btn-sm btn-primary" id="lf-restore-draft" type="button">Khôi phục</button>
+                <button class="btn btn-sm btn-outline" id="lf-clear-draft" type="button">Bỏ qua</button>
+              </div>
             </div>
             <div class="type-switch mb-3">
               <label class="type-option ${initType === 'BIRD' ? 'active' : ''}">
@@ -385,8 +388,12 @@
     });
 
     const uid = st.user.id;
-    const draftKey = !isEdit && !isClone ? `ccmb:post:${uid}` : null;
+    const draftKey = isEdit ? `ccmb:draft:edit:${uid}:${editListing.id}` : (!isClone ? `ccmb:draft:post:${uid}` : null);
+    const legacyDraftKey = !isEdit && !isClone ? `ccmb:post:${uid}` : null;
     const draftBanner = form.querySelector('#lf-draft');
+    const draftText = form.querySelector('#lf-draft-text');
+    const restoreBtn = form.querySelector('#lf-restore-draft');
+    const clearBtn = form.querySelector('#lf-clear-draft');
     const traitInput = form.querySelector('#lf-traits');
     const watermark = form.querySelector('#lf-watermark');
     const submit = form.querySelector('#lf-submit-btn');
@@ -399,20 +406,27 @@
     let disposed = false;
     let draftTimer;
     let dirty = false;
+    let pendingDraft = null;
     const active = () => !disposed && form.isConnected && S.getState().user?.id === uid;
     const fields = ['item_type','title','species_id','age_group','gender','bird_traits','accessory_category_id',
-      'stock_qty','price','price_negotiable','province','district','ward','description','video_url'];
+      'stock_qty','price','original_price','price_negotiable','province','district','ward','description','video_url',
+      'bp_tameness','bp_origin','bp_plumage','bp_diet','bp_style','bp_notes'];
+    const fmtDraftTime = (ts) => {
+      const d = new Date(Number(ts) || Date.now());
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
     function saveDraft() {
       clearTimeout(draftTimer);
       if (!draftKey || !dirty) return;
       const values = { watermark: watermark.checked };
       for (const key of fields) {
         const control = form.elements.namedItem(key);
+        if (!control) continue;
         values[key] = control.type === 'checkbox' ? control.checked : control.value;
       }
       if (!util.absoluteUrl(values.video_url)) delete values.video_url;
       try {
-        localStorage.setItem(draftKey, JSON.stringify(values));
+        localStorage.setItem(draftKey, JSON.stringify({ savedAt: Date.now(), values }));
         dirty = false;
       } catch { showToast('Không thể lưu nháp trên thiết bị này.', 'error'); }
     }
@@ -420,14 +434,29 @@
       if (!draftKey || !active()) return;
       dirty = true;
       clearTimeout(draftTimer);
-      draftTimer = setTimeout(saveDraft, 280);
+      draftTimer = setTimeout(saveDraft, 1000);
     }
     function clearDraft() {
       if (!draftKey) return;
       clearTimeout(draftTimer);
       dirty = false;
-      try { localStorage.removeItem(draftKey); } catch { return showToast('Không thể xóa nháp.', 'error'); }
+      pendingDraft = null;
+      try {
+        localStorage.removeItem(draftKey);
+        if (legacyDraftKey) localStorage.removeItem(legacyDraftKey);
+      } catch { return showToast('Không thể xóa nháp.', 'error'); }
       draftBanner.hidden = true;
+    }
+    function applyDraftValues(values) {
+      if (!values || typeof values !== 'object') return;
+      for (const key of fields) {
+        const el = form.elements.namedItem(key);
+        if (!el) continue;
+        if (el.type === 'checkbox') el.checked = values[key] === true;
+        else if (typeof values[key] === 'string' && (!el.options || [...el.options].some(o => o.value === values[key]))) el.value = values[key];
+      }
+      if (typeof values.watermark === 'boolean') watermark.checked = values.watermark;
+      syncFields();
     }
     function syncFields() {
       form.querySelector('input[name=item_type]:checked').dispatchEvent(new Event('change'));
@@ -437,24 +466,29 @@
     }
     if (draftKey) {
       let saved;
-      try { saved = JSON.parse(localStorage.getItem(draftKey)); } catch {}
+      try {
+        const raw = localStorage.getItem(draftKey) || (legacyDraftKey ? localStorage.getItem(legacyDraftKey) : null);
+        saved = raw ? JSON.parse(raw) : null;
+      } catch {}
       if (saved && typeof saved === 'object') {
-        for (const key of fields) {
-          const el = form.elements.namedItem(key);
-          if (el.type === 'checkbox') el.checked = saved[key] === true;
-          else if (typeof saved[key] === 'string' && (!el.options || [...el.options].some(o => o.value === saved[key]))) el.value = saved[key];
-        }
-        watermark.checked = saved.watermark === true;
+        const hasEnvelope = saved.values && typeof saved.values === 'object';
+        pendingDraft = {
+          savedAt: hasEnvelope && Number.isFinite(saved.savedAt) ? saved.savedAt : Date.now(),
+          values: hasEnvelope ? saved.values : saved
+        };
+        draftText.textContent = `Phát hiện bản nháp lúc ${fmtDraftTime(pendingDraft.savedAt)} (không gồm file ảnh/video từ máy).`;
         draftBanner.hidden = false;
       }
-      form.querySelector('#lf-clear-draft').onclick = () => {
+      restoreBtn.onclick = () => {
+        if (!pendingDraft) return;
+        applyDraftValues(pendingDraft.values);
+        pendingDraft = null;
+        draftBanner.hidden = true;
+        showToast('Đã khôi phục bản nháp.', 'success');
+      };
+      clearBtn.onclick = () => {
         clearDraft();
-        form.reset();
-        mediaItems.forEach(release);
-        mediaItems.length = 0;
-        renderPreviews();
-        syncFields();
-        videoStatus.textContent = '';
+        showToast('Đã bỏ qua bản nháp.');
       };
       form.addEventListener('input', queueDraft);
       form.addEventListener('change', queueDraft);
@@ -513,7 +547,7 @@
       busy = value;
       form.setAttribute('aria-busy', String(value));
       submit.disabled = previewBtn.disabled = picker.disabled = fileInput.disabled = watermark.disabled = value;
-      form.querySelector('#lf-clear-draft').disabled = value;
+      restoreBtn.disabled = clearBtn.disabled = value;
       form.querySelector('#lf-add-url-btn').disabled = value;
       progress.hidden = !text;
       progress.querySelector('span').textContent = text;

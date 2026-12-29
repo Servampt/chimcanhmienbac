@@ -1515,7 +1515,7 @@ body.has-compare .site-footer { padding-bottom:calc(var(--dock) + 70px) }
 .suggest-intent { background:#fbf7ec; border-bottom:1px solid #e4dcc8; color:#164733 }
 .accessory-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; margin:12px 0 }
 .accessory-tools .input { min-width:0 }
-.mf-qcount { opacity:.82; font-variant-numeric:tabular-nums }
+.mf-qcount { opacity:1; font-variant-numeric:tabular-nums }
 .dt-note-box { padding:12px; border-radius:12px; background:#f8f7f1; border:1px solid #e4dcc8; display:grid; gap:8px }
 .dt-note-box label { font-size:.86rem; color:var(--primary) }
 .dt-note-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
@@ -1579,6 +1579,15 @@ body.has-compare .site-footer { padding-bottom:calc(var(--dock) + 70px) }
   .sr-qr { display:flex; align-items:center; gap:10px; justify-self:start; padding:6px 10px }
   .sr-qr svg { width:64px; height:64px }
 }
+/* Editorial reading progress, TOC subheadings, draft autosave banner & clickable health cards */
+.guide-progress-bar { position:fixed; top:0; left:0; width:100%; height:3px; background:#c98a12; transform-origin:0 50%; transform:scaleX(0); z-index:120; pointer-events:none }
+.guide-toc .toc-sub { margin-left:16px; list-style-type:circle; font-size:.84rem }
+.draft-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px; border-radius:12px; background:#fbf7ec; border:1px solid #d4c69e; color:#164733; font-size:.84rem; font-weight:600 }
+.draft-banner .btn { min-height:40px }
+.health-btn { appearance:none; font:inherit; text-align:left; cursor:pointer; width:100% }
+.health-btn:hover { border-color:#164733; background:#f3f8f5 }
+.health-go { font-size:.82rem; font-weight:700; color:#164733; white-space:nowrap }
+@media print { .guide-progress-bar { display:none!important } }
 }
 
 .about-faq { min-width:0; overflow-wrap:anywhere }

@@ -774,7 +774,7 @@
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
   // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
   const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
-  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb29';
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb30';
   const prefetched = new Set();
   function hint(event) {
     if (navigator.connection?.saveData) return;
@@ -824,13 +824,13 @@
   // Editor and Studio code are never needed to browse listings. Only constants below
   // can select a chunk, and a failed request can be retried without reloading the SPA.
   const features = {
-    matcher: 'js/features/matcher.js?v=20261230-ccmb29',
-    showroom: 'js/features/showroom.js?v=20261230-ccmb29',
-    detail: 'js/views/detail.js?v=20261230-ccmb29',
-    systemStatus: 'js/features/system-status.js?v=20261230-ccmb29',
-    admin: 'js/features/admin-panel.js?v=20261230-ccmb29',
-    listing: 'js/features/listing.js?v=20261230-ccmb29',
-    studio: 'js/features/share-card.js?v=20261230-ccmb29'
+    matcher: 'js/features/matcher.js?v=20261230-ccmb30',
+    showroom: 'js/features/showroom.js?v=20261230-ccmb30',
+    detail: 'js/views/detail.js?v=20261230-ccmb30',
+    systemStatus: 'js/features/system-status.js?v=20261230-ccmb30',
+    admin: 'js/features/admin-panel.js?v=20261230-ccmb30',
+    listing: 'js/features/listing.js?v=20261230-ccmb30',
+    studio: 'js/features/share-card.js?v=20261230-ccmb30'
   };
   function loadFeature(key) {
     if (!loading.has(key)) loading.set(key, new Promise((resolve, reject) => {
@@ -888,6 +888,7 @@
     const { path, params } = getRoute();
     revision++;
     reels?.unmount();
+    guides?.unmount?.();
     window.CCMBListing?.dispose?.();
     if (path !== '/') unmountHome();
     if (path === '/') {

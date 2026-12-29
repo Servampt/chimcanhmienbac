@@ -60,7 +60,7 @@ window.CCMB_Pages = function ({ S, LBL, appEl, mobileBuyBar, openMatcher, buildI
             <button class="tab-btn ${!accessoryId ? 'active' : ''}" data-acat="">Tất cả (${st.listings.filter((l) => l.item_type === 'ACCESSORY').length})</button>
             ${cats.map((c) => `<button class="tab-btn ${accessoryId === c.id ? 'active' : ''}" data-acat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
           </div>
-          <div class="accessory-tools">
+          <div class="accessory-mode accessory-tools">
             <input type="search" class="input" id="acc-search" maxlength="200" value="${esc(accessoryQuery)}" placeholder="Tìm phụ kiện không dấu, tầm giá (vd: long duoi 500k)…" aria-label="Tìm phụ kiện" />
             ${catalog.switcher(ic, mode)}
           </div>

@@ -1,5 +1,6 @@
 .mf-modes button { min-height:40px; min-width:40px; cursor:pointer; color:#164733; background:transparent }
-.accessory-mode { display:flex; justify-content:flex-end; margin-top:12px }
+.accessory-mode { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px; margin:12px 0 }
+.accessory-mode .input { flex:1 1 220px; min-width:0 }
 .listing-list:has(.price-row) { gap:4px }
 .price-row, .price-detail { display:grid; align-items:center; min-width:0; gap:8px }
 .price-row { grid-template-columns:minmax(0,1fr) auto; background:white; border:1px solid var(--border); border-radius:12px; padding:4px 7px 4px 4px }
