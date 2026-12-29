@@ -703,7 +703,7 @@
   const loadAdminPanel = () => Promise.all([loadFeature('admin'), loadFeature('systemStatus')]).then(() => window.CCMBAdmin);
   // Keep the same API for every entry point (cards, detail and the admin panel).
   const studio = {};
-  for (const method of ['openShareCardModal', 'openBatch', 'openDepositSlip']) {
+  for (const method of ['openShareCardModal', 'openBatch', 'openDepositSlip', 'openCareCard']) {
     studio[method] = async options => {
       const ticket = revision;
       try {

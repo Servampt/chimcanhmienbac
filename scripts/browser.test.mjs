@@ -1,3 +1,5 @@
+import { testCare } from './care.mjs';
+import { testLabels } from './labels.mjs';
 // Local-only fixture: no account, database or third-party video request.
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -25,7 +27,7 @@ function fixture(slugs) {
 }
 function serve(req,res) {
   const path = new URL(req.url,'http://localhost').pathname.slice(1) || 'index.html';
-  if (!/^(?:index\.html|offline\.html|sw\.js|styles\.css|manifest\.webmanifest|(?:js|assets)\/[\w./-]+)$/.test(path) || path.includes('..') || !mime[extname(path)] || !existsSync(path)) return res.writeHead(404).end();
+  if (!/^(?:index\.html|offline\.html|sw\.js|(?:styles|ops)\.css|manifest\.webmanifest|(?:js|assets)\/[\w./-]+)$/.test(path) || path.includes('..') || !mime[extname(path)] || !existsSync(path)) return res.writeHead(404).end();
   for (const {key,value} of policy) res.setHeader(key,value);
   res.setHeader('Content-Type',mime[extname(path)]);
   const bytes = read(path);
@@ -169,6 +171,7 @@ async function run() {
         await page.waitForFunction(()=>!!window.CCMB_Matcher);
       }
       if (width===390) {
+        await testLabels(await open(width,height));
         // Local Admin workflow: no real credentials, clipboard or database writes.
         page.setDefaultTimeout(5000);
         await page.route('**/api/sync-youtube', route => route.fulfill({json:{videos:[{
@@ -190,6 +193,7 @@ async function run() {
         await page.locator('#adm-sel-all').check();
         await page.locator('#adm-bulk-bar [data-caption-batch]').click();
         assert.equal((await page.evaluate(()=>window.copied)).split('/share?id=').length,3);
+        await testCare(page);
         await page.locator('.yt-panel summary').click();
         await page.fill('#yt-channel','UC'+'a'.repeat(22));
         await page.click('#yt-sync');

@@ -189,6 +189,7 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         </div>
         ${canEdit ? `<button type="button" class="btn btn-secondary" id="dt-export-card-btn">${ic('camera', 17)} Xuất ảnh đăng Zalo / FB</button>
           ${isAdmin ? `<button type="button" class="btn btn-outline" id="dt-deposit-btn">${ic('shieldCheck', 16)} Phiếu cọc / gửi chim</button>` : ''}
+          ${isAdmin && l.item_type === 'BIRD' ? `<button type="button" class="btn btn-outline" id="dt-care-btn">${ic('bird', 16)} Phiếu chăm sóc</button>` : ''}
           <a href="#/sua-tin/${esc(l.id)}" class="btn btn-accent">${ic('edit', 15)} Chỉnh sửa tin đăng</a>` : ''}
       </div>
       <div class="dt-links flex-between">
@@ -262,6 +263,9 @@ window.CCMB_Detail = function ({ S, LBL, appEl, mobileBuyBar, ic, esc, openModal
         openModal,
         showToast
       });
+    });
+    appEl.querySelector('#dt-care-btn')?.addEventListener('click', () => {
+      window.CCMBShareCard?.openCareCard?.({ listing: l, S, openModal, showToast });
     });
     appEl.querySelector('#dt-deposit-btn')?.addEventListener('click', () => {
       window.CCMBShareCard?.openDepositSlip?.({ listing: l, S, openModal, closeModal, showToast });

@@ -968,6 +968,37 @@
     if (paths.length) await removeVerified({ ...storageContext(), removed }, paths);
   }
 
+  // Null percent means restore; missing original_price means an older schema.
+  function priceChange(row, percent) {
+    const { price, original_price: original } = row;
+    if (row.status === 'SOLD' || !Number.isSafeInteger(price) || price <= 0) return null;
+    if (original !== null && (!Number.isSafeInteger(original) || original < price)) return null;
+    if (percent === null) return original > price ? { price: original, original_price: null } : null;
+    if (!Number.isInteger(percent) || percent < 5 || percent > 50) return null;
+    const next = Math.round(price * (100 - percent) / 100000) * 1000;
+    return next > 0 && next < price ? { price: next, original_price: original ?? price } : null;
+  }
+
+  async function savePrices(rows, percent) {
+    if (!sb || state.user?.role !== 'ADMIN' || !state.v3Ready || !rows.length ||
+        rows.some(row => !priceChange(row, percent))) {
+      return { ok: false, message: 'Không thể cập nhật. Hãy kiểm tra quyền và cột original_price.' };
+    }
+    let saved = 0;
+    for (const row of rows) {
+      // Compare with the preview to avoid overwriting a sale or a concurrent price edit.
+      const query = sb.from('listings').update(priceChange(row, percent))
+        .eq('id', row.id).eq('status', row.status).eq('price', row.price);
+      const guarded = row.original_price === null ? query.is('original_price', null) : query.eq('original_price', row.original_price);
+      const { error, data } = await guarded.select('id').single();
+      if (error || !data) break;
+      saved++;
+    }
+    await Promise.all([refreshPublicData(), refreshAdminData()]);
+    const ok = saved === rows.length;
+    return { ok, message: ok ? `Đã cập nhật giá ${saved} tin.` : `Đã lưu ${saved}/${rows.length} tin. Dừng tại tin ${rows[saved].code || rows[saved].id}. Vui lòng kiểm tra lại.` };
+  }
+
   async function bulkPatchListings(ids, patch) {
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
     const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean))];
@@ -1498,7 +1529,7 @@
     signIn, signUp, signOut, updateProfile,
     uploadListingImage, uploadListingVideo, uploadFeedbackImage, uploadGuideImage, drawPhotoWatermark, canvasToBestBlob,
     scanOrphanStorage, deleteOrphanStoragePaths, extractStoragePath,
-    saveListing, attachYouTube, patchListing, bulkPatchListings, deleteListing, incrementView,
+    saveListing, attachYouTube, patchListing, bulkPatchListings, priceChange, savePrices, deleteListing, incrementView,
     fetchAdminGuides, saveGuide, deleteGuide,
     trackContactClick: (listingId, channel) => {
       if (!sb || !listingId || (channel !== 'zalo' && channel !== 'call')) return;

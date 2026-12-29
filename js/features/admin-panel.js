@@ -15,6 +15,45 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function inventoryCharts(rows) {
+    const species = new Map();
+    for (const row of rows) {
+      if (row.item_type !== 'BIRD' || !['APPROVED', 'RESERVED'].includes(row.status)) continue;
+      const name = row.species?.name || 'Chưa phân loại';
+      species.set(name, (species.get(name) || 0) + 1);
+    }
+    const top = [...species].sort((a, b) => b[1] - a[1]);
+    if (top.length > 6) top.push(['Khác', top.splice(6).reduce((sum, [, n]) => sum + n, 0)]);
+    const count = status => rows.filter(row => row.status === status).length;
+    const status = [['Còn hàng', count('APPROVED')], ['Đã cọc', count('RESERVED')], ['Đã bán', count('SOLD')], ['Chờ duyệt', count('PENDING')]];
+    const sum = key => rows.length && rows.every(row => Number.isFinite(row[key]))
+      ? rows.reduce((total, row) => total + row[key], 0) : null;
+    const clicks = sum('contact_clicks');
+    function chart(title, values, note, ratio = false) {
+      const total = values.reduce((n, [, v]) => n + v, 0);
+      const scale = ratio ? total : Math.max(1, ...values.map(([, n]) => n));
+      return `<section class="ops-chart"><h3>${title}</h3>${!rows.length || !values.length || !scale ? '<p>Chưa có dữ liệu.</p>' : values.map(([name, n], i) => `
+        <div><span>${esc(name)}</span><b>${n === null ? '—' : n.toLocaleString('vi-VN')}${ratio ? ` · ${Math.round(n / scale * 100)}%` : ''}</b></div>
+        <svg aria-hidden="true" viewBox="0 0 200 6" preserveAspectRatio="none"><rect width="200" height="6" rx="3" fill="#eeeee7"/><rect width="${200 * n / scale}" height="6" rx="3" fill="${['#164733','#c98a12','#407c63'][i % 3]}"/></svg>`).join('')}
+        <small>${note}</small></section>`;
+    }
+    return `<div class="ops-charts">${chart('Kho theo loài', top, 'Tin chim còn hàng và đã cọc.')}
+      ${chart('Tỷ lệ trạng thái', status, 'Không tính tin ẩn hoặc bị từ chối.', true)}
+      ${chart('Phễu quan tâm', [['Lượt xem', sum('view_count')], ['Bấm Zalo / Gọi', clicks], ['Đã cọc / Đã bán', status[1][1] + status[2][1]]],
+        clicks === null ? 'Chưa đủ dữ liệu cột contact_clicks.' : 'Lượt tương tác và số tin, không phải số khách duy nhất.')}</div>`;
+  }
+
+  function cageLabel(row, S) {
+    const { price, original_price: original } = row;
+    const sale = price > 0 && original > price ? `<s>${S.formatVND(original)}</s> −${Math.round(100 * (1 - price / original))}%` : '';
+    const url = `${location.origin}/share?id=${encodeURIComponent(row.id)}`;
+    return `<article class="cage-label"><div><strong>${esc(row.code || row.id)}</strong>
+      <h3>${esc(row.title)}</h3><span>${esc(row.species?.name || row.accessory_categories?.name)}</span>
+      <b>${S.formatVND(price, row.price_negotiable)}</b>${sale}
+      <span>${esc(window.CCMB_LABELS.status[row.status] || row.status)}</span></div>
+      <div>${window.CCMBQR.toSvg(url)}<strong>${esc(S.getState().settings.contact.hotline)}</strong></div></article>`;
+  }
+
   function backupDateStamp() {
     const d = new Date();
     const y = d.getFullYear();
@@ -283,6 +322,7 @@
         ['missing_profile', 'Tin chim chưa có Hồ sơ cá thể', allListings.filter(noProfile).length, 'Bổ sung độ thuần, cám, vùng miền']
       ];
       body.innerHTML = `
+        ${inventoryCharts(allListings)}
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-icon green">🟢</div><div><div class="val tabular">${countActive}</div><div class="lbl">Tin đang bán</div></div></div>
           <div class="stat-card"><div class="stat-icon amber">⏳</div><div><div class="val tabular">${countPending}</div><div class="lbl">Chờ duyệt</div></div></div>
@@ -507,6 +547,9 @@
         <div class="admin-bulk-bar" id="adm-bulk-bar" ${selectedIds.size ? '' : 'hidden'}>
           <strong class="tabular">Đã chọn ${selectedIds.size} tin</strong>
           <div class="flex-gap" style="flex-wrap:wrap;gap:6px;">
+            <button class="btn btn-accent btn-sm" id="adm-bulk-print" ${selectedIds.size > 8 ? 'hidden' : ''}>In tem lồng A4</button>
+            <button class="btn btn-outline btn-sm" id="adm-bulk-discount">Giảm giá -X%</button>
+            <button class="btn btn-outline btn-sm" id="adm-bulk-restore">Khôi phục giá gốc</button>
             <button type="button" class="btn btn-primary btn-sm" id="adm-bulk-approve">Còn hàng / Duyệt</button>
             <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-reserved">Đã cọc</button>
             <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-sold">Đã bán</button>
@@ -546,6 +589,7 @@
                       <a class="btn btn-sm btn-outline" href="#/sua-tin/${esc(l.id)}">Sửa</a>
                       <button class="btn btn-sm btn-outline" data-note="${esc(l.id)}">Ghi chú</button>
                       <button class="btn btn-sm btn-outline" data-slip="${esc(l.id)}">Phiếu cọc</button>
+                      ${l.item_type === 'BIRD' ? `<button class="btn btn-sm btn-outline" data-care="${esc(l.id)}">Thẻ chăm chim</button>` : ''}
                       <button class="btn btn-sm btn-outline" data-clone="${esc(l.id)}">Nhân bản</button>
                       <button class="btn btn-sm btn-danger" data-del="${esc(l.id)}">Xóa</button>
                     </div>
@@ -582,6 +626,7 @@
         if (!bar) return;
         document.getElementById('adm-sel-all').checked = filtered.length > 0 && filtered.every(l => selectedIds.has(l.id));
         bar.hidden = !selectedIds.size;
+        bar.querySelector('#adm-bulk-print').hidden = selectedIds.size > 8;
         const lbl = bar.querySelector('strong');
         if (lbl) lbl.textContent = `Đã chọn ${selectedIds.size} tin`;
       };
@@ -592,6 +637,58 @@
           syncBulkBar();
         });
       });
+      body.querySelectorAll('[data-care]').forEach(b => b.addEventListener('click', () => {
+        const listing = allListings.find(row => row.id === b.dataset.care);
+        if (listing) window.CCMBShareCard?.openCareCard?.({ listing, S, openModal, closeModal, showToast });
+      }));
+      const selection = () => allListings.filter(row => selectedIds.has(row.id));
+      document.getElementById('adm-bulk-print').onclick = () => {
+        const rows = selection();
+        if (!rows.length || rows.length > 8) return showToast('Chọn từ 1 đến 8 tin để in.', 'error');
+        openModal(`<div class="modal-head"><h3>Tem lồng A4</h3><button class="btn btn-outline" data-close-modal>Đóng</button></div>
+          <div class="cage-sheet">${rows.map(row => cageLabel(row, S)).join('')}</div>
+          <button class="btn btn-primary" id="cage-print">In tem lồng A4</button>`, 'cage-modal');
+        document.getElementById('cage-print').onclick = () => window.print();
+      };
+      function previewPrices(restore) {
+        const rows = selection().map(row => ({ ...row }));
+        if (!st.v3Ready || rows.some(row => row.original_price === undefined)) {
+          return showToast('Chưa có cột original_price. Không thể đổi giá hàng loạt.', 'error');
+        }
+        openModal(`<div class="modal-head"><h3>${restore ? 'Khôi phục giá gốc' : 'Giảm giá hàng loạt'}</h3>
+          <button class="btn btn-outline" data-close-modal>Đóng</button></div>
+          ${restore ? '' : '<label>Giảm 5–50% · Làm tròn đến 1.000 đ<input id="discount-percent" class="input" type="number" min="5" max="50" required value="10"></label>'}
+          <div id="price-preview" aria-live="polite"></div><button class="btn btn-primary" id="price-confirm">Xác nhận lưu</button>`);
+        const input = document.getElementById('discount-percent');
+        const confirm = document.getElementById('price-confirm');
+        const preview = document.getElementById('price-preview');
+        function update() {
+          const percent = restore ? null : input.valueAsNumber;
+          const changes = rows.filter(row => S.priceChange(row, percent));
+          confirm.disabled = !changes.length;
+          preview.innerHTML = input && !input.validity.valid ? '<p>Nhập số nguyên từ 5 đến 50.</p>' : `
+            <p>${changes.length} tin thay đổi · Bỏ qua ${rows.length - changes.length} tin đã bán hoặc không đủ điều kiện.</p>
+            ${changes.map(row => `<p><strong>${esc(row.title)}</strong><br>${S.formatVND(row.price)} → ${S.formatVND(S.priceChange(row, percent).price)}</p>`).join('')}`;
+          confirm.onclick = async () => {
+            confirm.disabled = true;
+            if (input) input.disabled = true;
+            confirm.textContent = 'Đang lưu…';
+            try {
+              const result = await S.savePrices(changes, percent);
+              showToast(result.message, result.ok ? 'success' : 'error');
+            } catch {
+              showToast('Kết nối gián đoạn. Tải lại để kiểm tra giá trước khi thử lại.', 'error');
+            }
+            if (confirm.isConnected) closeModal();
+            selectedIds.clear();
+            rerender();
+          };
+        }
+        input?.addEventListener('input', update);
+        update();
+      }
+      document.getElementById('adm-bulk-discount').onclick = () => previewPrices(false);
+      document.getElementById('adm-bulk-restore').onclick = () => previewPrices(true);
       const runBulk = async (patch, msg) => {
         if (!selectedIds.size) return showToast('Chưa chọn tin nào.');
         const res = S.bulkPatchListings ? await S.bulkPatchListings([...selectedIds], patch) : { ok: false, message: 'Chưa sẵn sàng.' };

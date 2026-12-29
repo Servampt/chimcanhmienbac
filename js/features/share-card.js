@@ -674,5 +674,87 @@
     });
   }
 
-  window.CCMBShareCard = { openShareCardModal, openBatch, openDepositSlip };
+  function drawCareCard(listing, image, contact, fields) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const ctx = canvas.getContext('2d');
+    function line(text, x, y, width, size, color = green, rows = 1, weight = 700) {
+      ctx.font = `${weight} ${size}px ${font}`;
+      ctx.fillStyle = color;
+      writeLines(ctx, text, x, y, width, rows, size * 1.35);
+    }
+    ctx.fillStyle = ivory;
+    ctx.fillRect(0, 0, 1080, 1350);
+    ctx.fillStyle = green;
+    ctx.fillRect(0, 0, 1080, 165);
+    line('CHIM CẢNH MIỀN BẮC', 56, 55, 650, 25, gold);
+    line('Phiếu chăm sóc', 56, 126, 665, 55, ivory);
+    line(`Mã tin: ${listing.code || listing.id}`, 730, 108, 300, 27, gold, 2);
+    imageCover(ctx, image, 56, 208, 298, 268);
+    line(listing.species?.name || 'Chim cảnh', 394, 243, 630, 29, bronze);
+    line(listing.title, 394, 344, 630, 41, green, 2);
+    const date = fields.get('shipDate');
+    if (date) line(`Ngày gửi: ${date.split('-').reverse().join('/')}`, 394, 456, 630, 28);
+    ctx.fillStyle = '#f2efdf';
+    ctx.fillRect(56, 514, 968, 266);
+    line('CÁM ĐANG ĂN', 84, 562, 910, 23, bronze);
+    line(fields.get('feed').trim() || 'Hỏi người gửi trước khi đổi cám.', 84, 623, 910, 29, green, 2, 500);
+    line('GHI CHÚ RIÊNG', 84, 688, 910, 23, bronze);
+    line(fields.get('note').trim() || '—', 84, 739, 910, 27, green, 2, 500);
+    line('Khi nhận chim', 56, 858, 950, 40);
+    const steps = [
+      'Quay video liền mạch khi mở kiện, kiểm tra lồng.',
+      'Đóng cửa phòng, tắt quạt trước khi mở lồng.',
+      'Đặt lồng nơi yên tĩnh, thoáng, tránh gió lùa để chim nghỉ.',
+      'Cho nước sạch và cám quen, theo dõi chim ăn uống.'
+    ];
+    steps.forEach((text, i) => {
+      const y = 927 + i * 84;
+      line(`0${i + 1}`, 56, y, 55, 27, bronze);
+      line(text, 120, y, 620, 26, green, 2, 500);
+    });
+    drawQrOverlay(ctx, `${location.origin}/share?id=${encodeURIComponent(listing.id)}`, 790, 901, 216);
+    ctx.textAlign = 'center';
+    line('Quét để xem tin', 898, 1170, 250, 24);
+    ctx.fillStyle = green;
+    ctx.fillRect(0, 1230, 1080, 120);
+    line(`Zalo duy nhất: ${contact.contact_name || 'Ms Phượng'} ${contact.hotline || '0985290542'}`, 540, 1303, 980, 36, gold);
+    return canvas;
+  }
+
+  async function openCareCard({ listing, S, openModal, showToast }) {
+    const state = S.getState();
+    if (state.user?.role !== 'ADMIN' || listing?.item_type !== 'BIRD') return;
+    openModal(`
+      <div class="modal-head"><h3>Phiếu chăm sóc</h3>
+        <button class="icon-btn" type="button" data-close-modal aria-label="Đóng">${window.CCMB_ICONS.icon('x', 18)}</button>
+      </div>
+      <div class="sc-layout">
+        <div id="sc-preview-wrap" aria-live="polite">Đang dựng phiếu…</div>
+        <form id="care-form" autocomplete="off" class="sc-controls">
+          <label class="field">Cám đang ăn<input class="input" name="feed" /></label>
+          <label class="field">Ngày gửi (tùy chọn)<input class="input" type="date" name="shipDate" /></label>
+          <label class="field">Ghi chú riêng<textarea class="input" name="note" rows="3"></textarea></label>
+          <p>Chỉ tạo ảnh trên thiết bị này. Kiểm tra nội dung trên ảnh trước khi gửi cho khách.</p>
+          <p id="care-warning" role="status" hidden></p>
+          <a id="care-download" class="btn btn-primary btn-lg" aria-disabled="true">Tải PNG · 1080 × 1350</a>
+        </form>
+      </div>`, 'modal-studio');
+    const form = document.getElementById('care-form');
+    form.elements.feed.value = listing.bird_profile?.feed || '';
+    form.addEventListener('submit', event => event.preventDefault());
+    await mountPreview({
+      wrap: document.getElementById('sc-preview-wrap'), showToast,
+      download: document.getElementById('care-download'),
+      warning: document.getElementById('care-warning'),
+      covers: [listing.images?.[0]],
+      paint: ([image]) => drawCareCard(listing, image, state.settings.contact || {}, new FormData(form)),
+      filename: () => listingSlug(listing) + '-phieu-cham-soc',
+      description: 'Phiếu chăm sóc: ' + listing.title,
+      bind: refresh => form.addEventListener('input', () => refresh(120))
+    });
+  }
+
+  window.CCMBShareCard = { openShareCardModal, openBatch, openDepositSlip, openCareCard };
 })();
