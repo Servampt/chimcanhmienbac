@@ -96,13 +96,15 @@
 
     if (activeTab === 'users' && !st.adminUsersLoaded) {
       S.fetchAdminUsers().then(() => {
-        if (location.hash.startsWith('#/admin') && activeTab === 'users') {
+        if (st.adminUsersLoaded && location.hash.startsWith('#/admin') && activeTab === 'users') {
           render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
         }
       });
     }
 
-    const rerender = () => render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+    const rerender = () => {
+      if (location.hash.split('?')[0] === '#/admin') render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+    };
     const allListings = st.adminListings.length ? st.adminListings : st.listings;
     const countPending = allListings.filter((l) => l.status === 'PENDING').length;
     const countActive = allListings.filter((l) => l.status === 'APPROVED').length;
@@ -217,9 +219,9 @@
         </div>
         <div class="card-panel mt-3">
           <h3>Dọn file Storage mồ côi (Xem trước an toàn)</h3>
-          <p class="text-muted mt-1 mb-2">Chỉ quét &amp; xem trước trên dữ liệu đã tải — tuyệt đối không xóa file đang dùng ở tin, feedback, cẩm nang, loài chim hay banner.</p>
+          <p class="text-muted mt-1 mb-2">Đối chiếu trực tiếp với tin đăng, feedback, cẩm nang, loài chim, ảnh đại diện và toàn bộ cấu hình. Chỉ xóa sau khi bạn chọn, xác nhận và hệ thống kiểm tra lại.</p>
           <button type="button" class="btn btn-outline btn-sm" id="adm-scan-orphan">Quét file mồ côi (dry-run)</button>
-          <div id="adm-orphan-result" class="mt-2"></div>
+          <div id="adm-orphan-result" class="mt-2" aria-live="polite"></div>
         </div>
         <div class="card-panel mt-3">
           <h3>Sao lưu dữ liệu</h3>
@@ -248,46 +250,76 @@
         if (S.getState().user?.role !== 'ADMIN') return;
         const btn = ev.currentTarget;
         const box = document.getElementById('adm-orphan-result');
+        const admin = S.getState().user;
+        const current = () => box.isConnected && admin === S.getState().user && admin.role === 'ADMIN';
         btn.disabled = true;
         btn.textContent = 'Đang quét…';
+        box.textContent = 'Đang đọc dữ liệu và kiểm tra quyền truy cập…';
         try {
-          const res = await S.scanOrphanStorage?.();
+          const res = await S.scanOrphanStorage();
+          if (!current()) return;
           if (!res?.ok) {
-            box.innerHTML = `<p class="text-muted">${esc(res?.message || 'Không quét được Storage.')}</p>`;
+            box.textContent = res?.message || 'Không quét được Storage.';
             return;
           }
+          const complete = res.completeScan === true;
+          const locked = complete ? '' : 'disabled';
+          const warning = complete ? '' : `<div class="setup-banner mb-2" role="alert"><span><strong>Quét chưa đầy đủ — chỉ xem, đã khóa xóa.</strong> ${esc(res.warnings?.join(' ') || 'Chưa xác minh được toàn bộ dữ liệu.')} Hãy kiểm tra và quét lại.</span></div>`;
           if (!res.orphans.length) {
-            box.innerHTML = `<p class="text-muted" style="margin:0;">Đã quét <strong>${res.totalScanned}</strong> file (${res.totalReferenced} đường dẫn đang tham chiếu) — không phát hiện file mồ côi nào.</p>`;
+            box.innerHTML = warning + `<p class="text-muted">Đã quét ${esc(res.totalScanned)} file. ${complete ? 'Không phát hiện file mồ côi.' : 'Chưa thể kết luận.'}</p>`;
             return;
           }
           const mb = (res.totalBytes / (1024 * 1024)).toFixed(2);
-          box.innerHTML = `
-            <p class="text-muted mb-2">Tìm thấy <strong>${res.orphans.length}</strong> file mồ côi (~${mb} MB) trên tổng ${res.totalScanned} file.</p>
+          box.innerHTML = warning + `
+            <p class="text-muted mb-2">Có <strong>${res.orphans.length}</strong> file ${complete ? 'không có tham chiếu' : 'cần kiểm tra thêm'} (~${mb} MB) trong ${esc(res.totalScanned)} file đã quét.</p>
             <div class="table-wrap mb-2" style="max-height:260px;overflow-y:auto;">
-              <table><thead><tr><th><input type="checkbox" id="orph-all" /></th><th>Nhóm</th><th>Đường dẫn</th><th>Kích thước</th></tr></thead><tbody>
-                ${res.orphans.map((f) => `<tr><td><input type="checkbox" data-orph="${esc(f.path)}" /></td><td>${esc(f.group)}</td><td style="font-size:0.76rem;overflow-wrap:anywhere;">${esc(f.path)}</td><td class="tabular">${f.size ? `${(f.size / 1024).toFixed(0)} KB` : '—'}</td></tr>`).join('')}
+              <table><thead><tr><th><input type="checkbox" id="orph-all" aria-label="Chọn tất cả file" ${locked} /></th><th>Nhóm</th><th>Đường dẫn</th><th>Kích thước</th></tr></thead><tbody>
+                ${res.orphans.map((f) => `<tr><td><input type="checkbox" data-orph="${esc(f.path)}" aria-label="Chọn ${esc(f.path)}" ${locked} /></td><td>${esc(f.group)}</td><td style="font-size:0.76rem;overflow-wrap:anywhere;">${esc(f.path)}</td><td class="tabular">${f.size ? `${(f.size / 1024).toFixed(0)} KB` : '—'}</td></tr>`).join('')}
               </tbody></table>
             </div>
-            <button type="button" class="btn btn-danger btn-sm" id="orph-del-btn">Xóa các file đã chọn</button>
+            <button type="button" class="btn btn-danger btn-sm" id="orph-del-btn" disabled>Xóa các file đã chọn</button>
           `;
-          box.querySelector('#orph-all')?.addEventListener('change', (e) => {
-            box.querySelectorAll('[data-orph]').forEach((cb) => { cb.checked = e.target.checked; });
+          if (!complete) return;
+          const all = box.querySelector('#orph-all');
+          const del = box.querySelector('#orph-del-btn');
+          const rows = [...box.querySelectorAll('[data-orph]')];
+          const selected = () => rows.filter(cb => cb.checked).map(cb => cb.dataset.orph);
+          const sync = () => {
+            const count = selected().length;
+            all.checked = count === rows.length;
+            all.indeterminate = count > 0 && !all.checked;
+            del.disabled = !count;
+          };
+          all.addEventListener('change', () => {
+            rows.forEach(cb => { cb.checked = all.checked; });
+            sync();
           });
-          box.querySelector('#orph-del-btn')?.addEventListener('click', () => {
-            const paths = [...box.querySelectorAll('[data-orph]:checked')].map((cb) => cb.dataset.orph);
-            if (!paths.length) return showToast('Chưa chọn file nào để xóa.', 'error');
+          box.querySelector('tbody').addEventListener('change', sync);
+          del.addEventListener('click', () => {
+            const paths = selected();
+            if (!paths.length || !current()) return;
             openConfirmModal({
               title: `Xóa ${paths.length} file Storage mồ côi?`,
               message: 'Các file này sẽ bị xóa vĩnh viễn khỏi bucket listings. Hành động không thể hoàn tác.',
               confirmLabel: 'Xóa vĩnh viễn',
               danger: true,
               onConfirm: async () => {
-                const delRes = await S.deleteOrphanStoragePaths(paths);
-                showToast(delRes.message, delRes.ok ? 'success' : 'error');
-                box.innerHTML = `<p class="text-muted">${esc(delRes.message)} — bấm Quét lại để kiểm chứng.</p>`;
+                if (!current() || !del.isConnected || btn.disabled) return;
+                btn.disabled = true;
+                box.textContent = 'Đang kiểm tra lại trước khi xóa…';
+                try {
+                  const result = await S.deleteOrphanStoragePaths(paths);
+                  if (!current()) return;
+                  showToast(result.message, result.ok ? 'success' : 'error');
+                  box.textContent = result.message + ' Hãy quét lại để kiểm tra.';
+                } catch {
+                  box.textContent = 'Chưa xác minh được kết quả. Vui lòng quét lại.';
+                } finally { btn.disabled = false; }
               }
             });
           });
+        } catch {
+          box.textContent = 'Không quét được Storage. Kiểm tra kết nối và thử lại.';
         } finally {
           btn.disabled = false;
           btn.textContent = 'Quét file mồ côi (dry-run)';
@@ -502,7 +534,12 @@
           message: 'Tin sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu.',
           confirmLabel: 'Xóa vĩnh viễn',
           danger: true,
-          onConfirm: async () => { await S.deleteListing(id); showToast('Đã xóa tin.'); rerender(); }
+          onConfirm: async () => {
+            const res = await S.deleteListing(id);
+            if (!res.ok) return showToast(res.message, 'error');
+            selectedIds.delete(id);
+            showToast('Đã xóa tin.'); rerender();
+          }
         });
       }));
     } else if (activeTab === 'species') {
@@ -519,7 +556,7 @@
                 <tr>
                   <td><strong>${esc(s.emoji || '🐦')} ${esc(s.name)}</strong></td>
                   <td>${s.group_type === 'PRIMARY' ? 'Icon chính' : 'Tag phụ'}</td>
-                  <td class="tabular">${s.sort_order}</td>
+                  <td class="tabular">${esc(s.sort_order)}</td>
                   <td>${s.is_active !== false ? '<span class="badge badge-ok">Hiện</span>' : '<span class="badge badge-muted">Ẩn</span>'}</td>
                   <td><button class="btn btn-sm btn-outline" data-ed-sp="${esc(s.id)}">Sửa</button></td>
                 </tr>
@@ -546,7 +583,7 @@
               ${st.accessoryCategories.map((c) => `
                 <tr>
                   <td><strong>${esc(c.icon || '🧺')} ${esc(c.name)}</strong></td>
-                  <td class="tabular">${c.sort_order}</td>
+                  <td class="tabular">${esc(c.sort_order)}</td>
                   <td>${c.is_active !== false ? '<span class="badge badge-ok">Hiện</span>' : '<span class="badge badge-muted">Ẩn</span>'}</td>
                   <td>
                     <button class="btn btn-sm btn-outline" data-ed-ac="${esc(c.id)}">Sửa</button>
@@ -566,7 +603,7 @@
               <div class="field"><label>Tên</label><input class="input" name="name" value="${esc(item?.name || '')}" required /></div>
               <div class="field"><label>Icon emoji</label><input class="input" name="icon" value="${esc(item?.icon || '🧺')}" /></div>
             </div>
-            <div class="field mb-2"><label>Thứ tự</label><input type="number" class="input" name="sort_order" value="${item?.sort_order ?? 100}" /></div>
+            <div class="field mb-2"><label>Thứ tự</label><input type="number" class="input" name="sort_order" value="${esc(item?.sort_order ?? 100)}" /></div>
             <label class="checkbox-row mb-3"><input type="checkbox" name="is_active" ${item?.is_active !== false ? 'checked' : ''} /> Hiển thị công khai</label>
             <button type="submit" class="btn btn-primary" style="width:100%;">Lưu</button>
           </form>
@@ -602,7 +639,7 @@
                   <td><strong>${esc(l.province)}</strong></td>
                   <td>${esc(l.district || '—')}</td>
                   <td>${l.is_featured ? '⭐ Có' : '—'}</td>
-                  <td class="tabular">${l.sort_order}</td>
+                  <td class="tabular">${esc(l.sort_order)}</td>
                   <td>
                     <button class="btn btn-sm btn-outline" data-ed-loc="${esc(l.id)}">Sửa</button>
                     ${!String(l.id).startsWith('loc-') ? `<button class="btn btn-sm btn-danger" data-del-loc="${esc(l.id)}">Xóa</button>` : ''}
@@ -621,7 +658,7 @@
               <div class="field"><label>Tỉnh / Thành</label><input class="input" name="province" value="${esc(item?.province || 'Hà Nội')}" required /></div>
               <div class="field"><label>Quận / Huyện</label><input class="input" name="district" value="${esc(item?.district || '')}" placeholder="Để trống nếu cả tỉnh" /></div>
             </div>
-            <div class="field mb-2"><label>Thứ tự</label><input type="number" class="input" name="sort_order" value="${item?.sort_order ?? 100}" /></div>
+            <div class="field mb-2"><label>Thứ tự</label><input type="number" class="input" name="sort_order" value="${esc(item?.sort_order ?? 100)}" /></div>
             <label class="checkbox-row mb-3"><input type="checkbox" name="is_featured" ${item?.is_featured ? 'checked' : ''} /> Hiển thị chip nổi bật</label>
             <button type="submit" class="btn btn-primary" style="width:100%;">Lưu khu vực</button>
           </form>
@@ -794,6 +831,7 @@
               coverUrl = up.url;
             }
             const fd = Object.fromEntries(new FormData(ev.target).entries());
+            if (coverUrl && !window.CCMBUtil.safeUrl(coverUrl)) throw new Error('URL ảnh bìa không hợp lệ.');
             const res = await S.saveGuide({
               id: isEdit ? item.id : undefined,
               title: fd.title,
@@ -835,7 +873,7 @@
                   <td>
                     <div class="flex-gap" style="gap:4px;">
                       <button class="btn btn-sm btn-outline" data-gd-edit="${esc(g.id)}">Sửa</button>
-                      <button class="btn btn-sm btn-danger" data-gd-del="${esc(g.id)}" data-u="${esc(g.cover_image || '')}">Xóa</button>
+                      <button class="btn btn-sm btn-danger" data-gd-del="${esc(g.id)}">Xóa</button>
                     </div>
                   </td>
                 </tr>
@@ -851,11 +889,11 @@
       body.querySelectorAll('[data-gd-del]').forEach((b) => b.addEventListener('click', () => {
         openConfirmModal({
           title: 'Xóa bài cẩm nang?',
-          message: 'Bài viết và ảnh bìa trên Storage sẽ bị xóa vĩnh viễn.',
+          message: 'Bài viết sẽ bị xóa vĩnh viễn. Chỉ dọn ảnh bìa nếu xác minh được ảnh không còn sử dụng.',
           confirmLabel: 'Xóa ngay',
           danger: true,
           onConfirm: async () => {
-            const res = await S.deleteGuide(b.dataset.gdDel, b.dataset.u);
+            const res = await S.deleteGuide(b.dataset.gdDel);
             showToast(res.ok ? 'Đã xóa bài viết.' : res.message, res.ok ? 'success' : 'error');
             if (res.ok) rerender();
           }
@@ -898,14 +936,14 @@
             <tbody>
               ${st.adminFeedbacks.length ? st.adminFeedbacks.map((fb) => `
                 <tr>
-                  <td><img src="${esc(fb.image_url)}" alt="" style="width:68px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--border);" /></td>
+                  <td>${window.CCMBUtil.image(fb.image_url) ? `<img src="${esc(window.CCMBUtil.image(fb.image_url))}" alt="" width="68" height="52" style="object-fit:cover;border-radius:8px;border:1px solid var(--border);" />` : '—'}</td>
                   <td style="max-width:260px;">${esc(fb.caption || '—')}</td>
                   <td>${esc([fb.species_name, fb.customer_area].filter(Boolean).join(' • ') || '—')}${fb.delivered_at ? `<div class="text-muted" style="font-size:0.78rem;">${esc(new Date(fb.delivered_at).toLocaleDateString('vi-VN'))}</div>` : ''}</td>
                   <td>${fb.is_visible ? '<span class="badge badge-ok">Đang hiện</span>' : '<span class="badge badge-muted">Đang ẩn</span>'}</td>
                   <td>
                     <div class="flex-gap" style="gap:4px;">
                       <button class="btn btn-sm btn-outline" data-fb-tg="${esc(fb.id)}" data-v="${fb.is_visible ? '0' : '1'}">${fb.is_visible ? 'Ẩn' : 'Hiện'}</button>
-                      <button class="btn btn-sm btn-danger" data-fb-del="${esc(fb.id)}" data-u="${esc(fb.image_url)}">Xóa</button>
+                      <button class="btn btn-sm btn-danger" data-fb-del="${esc(fb.id)}">Xóa</button>
                     </div>
                   </td>
                 </tr>
@@ -954,7 +992,7 @@
               if (!up.ok) throw new Error(up.message || 'Không tải được ảnh feedback.');
               imgUrl = up.url;
             }
-            if (!imgUrl) throw new Error('Vui lòng chọn file ảnh hoặc dán URL ảnh.');
+            if (!window.CCMBUtil.safeUrl(imgUrl)) throw new Error('Vui lòng chọn file ảnh hoặc dán URL ảnh hợp lệ.');
             const fd = Object.fromEntries(new FormData(ev.target).entries());
             const res = await S.saveFeedback({
               image_url: imgUrl,
@@ -985,14 +1023,13 @@
       }));
       body.querySelectorAll('[data-fb-del]').forEach((b) => b.addEventListener('click', () => {
         const id = b.getAttribute('data-fb-del');
-        const u = b.getAttribute('data-u');
         openConfirmModal({
           title: 'Xóa ảnh feedback?',
           message: 'Ảnh sẽ bị xóa khỏi danh sách Khách đã nhận chim.',
           confirmLabel: 'Xóa ngay',
           danger: true,
           onConfirm: async () => {
-            const res = await S.deleteFeedback(id, u);
+            const res = await S.deleteFeedback(id);
             showToast(res.ok ? 'Đã xóa feedback.' : res.message, res.ok ? 'success' : 'error');
             if (res.ok) rerender();
           }

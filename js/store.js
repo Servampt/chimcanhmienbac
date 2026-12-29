@@ -241,6 +241,7 @@
   let userRead = 0;
 
   function clearPrivateData() {
+    storagePreview = null;
     Object.assign(state, {
       user: null, session: null, myListings: [], favorites: new Set(), savedSearches: [],
       notifications: [], cloneDraft: null, inlineEdit: false, adminUsersLoaded: false,
@@ -614,7 +615,7 @@
         const oldMedia = [...(Array.isArray(existing.images) ? existing.images : []), existing.video_url].filter(Boolean);
         const newMedia = new Set([...row.images, row.video_url].filter(Boolean));
         const removed = oldMedia.filter((u) => !newMedia.has(u));
-        if (removed.length) await removeStorageFilesBestEffort(removed, payload.id);
+        if (removed.length) await removeStorageFilesBestEffort(removed);
       }
       await Promise.all([refreshPublicData(), refreshUserData()]);
       return { ok: true, data };
@@ -642,83 +643,151 @@
     return { ok: true };
   }
 
+  // Never use the capped UI caches as evidence that an object is unused.
+  const storagePage = 100;
+  const mediaSources = {
+    listings: ['id', 'images', 'video_url'],
+    customer_feedbacks: ['id', 'image_url'],
+    care_guides: ['id', 'cover_image', 'content'],
+    species: ['id', 'image_url'],
+    profiles: ['id', 'avatar_url'],
+    site_settings: ['key', 'value']
+  };
+  let storagePreview = null;
+
+  function projectOrigin() {
+    try {
+      const url = new URL(window.CCMB_SUPABASE_CONFIG?.url);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return '';
+      if (sb?.supabaseUrl && new URL(sb.supabaseUrl).origin !== url.origin) return '';
+      return url.origin;
+    } catch { return ''; }
+  }
+
+  function isSafeStoragePath(path) {
+    return typeof path === 'string' && path.length > 0 && path.length <= 1024 &&
+      !/[\\%:?#\x00-\x1f\x7f]/.test(path) && !path.includes('..') &&
+      path.split('/').every(part => part && part !== '.' && part.trim() === part);
+  }
+
+  function storageKey(pathname) {
+    const key = decodeURIComponent(pathname).match(/^\/storage\/v1\/(?:object|render\/image)\/(?:(?:public|authenticated|sign)\/)?listings\/(.+)$/)?.[1];
+    return isSafeStoragePath(key) ? key : null;
+  }
+
   function extractStoragePath(rawUrl) {
-    const u = String(rawUrl || '').trim();
-    if (!u || !/^https?:\/\//i.test(u)) return null;
+    if (typeof rawUrl !== 'string' || /[\\\x00-\x1f\x7f]/.test(rawUrl)) return null;
     try {
-      const parsed = new URL(u);
-      const cfgUrl = String(window.CCMB_SUPABASE_CONFIG?.url || '').trim().replace(/\/+$/, '');
-      if (cfgUrl) {
-        const cfgOrigin = new URL(cfgUrl).origin;
-        if (parsed.origin !== cfgOrigin) return null;
-      }
-      const match = parsed.pathname.match(/\/storage\/v1\/object\/(?:(?:public|authenticated)\/)?listings\/(.+)$/);
-      if (!match || !match[1]) return null;
-      const decoded = decodeURIComponent(match[1]).replace(/^\/+/, '');
-      if (!decoded || decoded.includes('\\') || decoded.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
-        return null;
-      }
-      // Hỗ trợ cả đường dẫn mới (<uid>/images/, <uid>/videos/, <uid>/guides/, feedbacks/) lẫn đường dẫn cũ trong bucket listings.
-      return decoded;
-    } catch {
-      return null;
-    }
+      // Validate the raw path before URL can silently normalize /../, /%2e/ or backslashes.
+      const raw = rawUrl.trim();
+      const match = raw.match(/^https?:\/\/[^/?#\s]+(\/[^?#]*)/i);
+      if (!match || /%2f/i.test(match[1])) return null;
+      const parsed = new URL(raw);
+      if (parsed.origin !== projectOrigin() || parsed.username || parsed.password) return null;
+      return storageKey(match[1]);
+    } catch { return null; }
   }
 
-  function isPathReferencedElsewhere(path, excludeListingId = null) {
-    const lists = [state.listings, state.myListings, state.adminListings];
-    for (const arr of lists) {
-      if (!Array.isArray(arr)) continue;
-      for (const l of arr) {
-        if (excludeListingId && l.id === excludeListingId) continue;
-        const urls = [...(Array.isArray(l.images) ? l.images : []), l.video_url].filter(Boolean);
-        if (urls.some((u) => extractStoragePath(u) === path)) return true;
-      }
-    }
-    return false;
-  }
-
-  async function removeStorageFilesBestEffort(urls, excludeListingId = null) {
-    if (!sb || !Array.isArray(urls) || !urls.length) return;
-    const paths = [...new Set(urls.map(extractStoragePath).filter(Boolean))]
-      .filter((p) => !isPathReferencedElsewhere(p, excludeListingId));
-    if (!paths.length) return;
-    try {
-      const { error } = await sb.storage.from('listings').remove(paths);
-      if (error) console.warn('Không dọn được file Storage cũ:', error.message);
-    } catch (err) {
-      console.warn('Lỗi dọn file Storage:', err);
-    }
-  }
-
-  function isSafeStoragePath(p) {
-    const s = String(p || '').trim().replace(/^\/+/, '');
-    if (!s || s.includes('\\') || s.includes('\0')) return false;
-    return !s.split('/').some((seg) => !seg || seg === '.' || seg === '..');
-  }
-
-  function collectReferencedStoragePaths() {
-    const refs = new Set();
-    const add = (u) => {
-      const p = extractStoragePath(u);
-      if (p) refs.add(p);
+  function collectReferences(value, refs, origin) {
+    // Be conservative for protection: browsers normalize dot segments. Never use this
+    // normalization to derive a deletion target (extractStoragePath is stricter).
+    const protect = raw => {
+      try {
+        const url = new URL(raw);
+        if (url.origin !== origin) return;
+        const path = storageKey(url.pathname);
+        if (path) refs.add(path);
+      } catch { /* Not a Storage URL. */ }
     };
-    for (const arr of [state.listings, state.myListings, state.adminListings]) {
-      if (!Array.isArray(arr)) continue;
-      for (const l of arr) {
-        if (Array.isArray(l.images)) l.images.forEach(add);
-        if (l.video_url) add(l.video_url);
+    // JSON keys as well as values can contain URLs. No depth limit on nested settings.
+    const pending = [value];
+    while (pending.length) {
+      const item = pending.pop();
+      if (item && typeof item === 'object') {
+        for (const key of Object.keys(item)) pending.push(key, item[key]);
+      } else if (typeof item === 'string' && /https?:\/\//i.test(item)) {
+        protect(item);
+        // Inline Markdown, autolinks, bare URLs, multiple links, punctuation and titles.
+        for (const [url] of item.matchAll(/https?:\/\/[^\s<>"\x60]+/gi)) {
+          protect(url);
+          protect(url.replace(/[.,;!*:'\])]+$/, ''));
+          protect(url.split(/[\[\]()'*,;]/, 1)[0]);
+        }
       }
     }
-    for (const arr of [state.feedbacks, state.adminFeedbacks]) {
-      if (Array.isArray(arr)) arr.forEach((f) => add(f?.image_url));
+  }
+
+  function storageAdmin() {
+    return sb && state.authReady && state.user?.role === 'ADMIN' && !state.user.is_banned &&
+      state.user.id && state.user.id === state.session?.user?.id;
+  }
+
+  function sameSession(ctx) {
+    return storageAdmin() && authVersion === ctx.version && state.user.id === ctx.uid &&
+      ctx.origin && ctx.origin === projectOrigin();
+  }
+
+  // A successful count is still RLS-scoped. Missing known records are an additional
+  // reason to stop, never evidence that deletion is safe. Ignore only a confirmed DELETE.
+  function missingKnownRow(table, seen, removed) {
+    const caches = {
+      listings: [state.listings, state.myListings, state.adminListings],
+      customer_feedbacks: [state.feedbacks, state.adminFeedbacks],
+      care_guides: [state.guides, state.adminGuides],
+      species: [state.species.filter(row => !String(row.id).startsWith('sp-'))]
+    };
+    return caches[table]?.some(rows => rows.some(row => row.id && !seen.has(row.id) &&
+      !(table === removed?.table && row.id === removed.id)));
+  }
+
+  async function readReferences(ctx, table, columns, refs, warnings) {
+    const key = columns[0];
+    const seen = new Set();
+    let total;
+    let v3 = false;
+    try {
+      do {
+        const offset = seen.size;
+        const { data, error, count } = await sb.from(table).select(columns.join(','), { count: 'exact' })
+          .order(key, { ascending: true }).range(offset, offset + storagePage - 1);
+        if (error || !Array.isArray(data)) throw new Error();
+        for (const row of data) collectReferences(row, refs, ctx.origin);
+        if (!Number.isSafeInteger(count) || count < 0 || (total !== undefined && count !== total) ||
+            data.length !== Math.min(storagePage, count - offset)) {
+          warnings.push(table + ': thiếu số dòng chính xác, trang bị cắt hoặc dữ liệu đã thay đổi.');
+          return;
+        }
+        total = count;
+        for (const row of data) {
+          if (!row?.[key] || seen.has(row[key]) || columns.some(col => row[col] === undefined)) {
+            warnings.push(table + ': thiếu trường hoặc trùng dòng khi phân trang.');
+            return;
+          }
+          seen.add(row[key]);
+          if (table === 'site_settings' && row.key === 'v3_flagship' && row.value === true) v3 = true;
+        }
+      } while (seen.size < total);
+      if (missingKnownRow(table, seen, ctx.removed)) warnings.push(table + ': thiếu bản ghi đã biết. Kiểm tra quyền đọc (RLS) và tải lại trang.');
+      if (table === 'site_settings' && !v3) warnings.push('site_settings: chưa xác minh được cờ v3_flagship.');
+      if (table === 'profiles' && !seen.has(state.user?.id)) warnings.push('profiles: không thấy tài khoản quản trị (RLS).');
+    } catch {
+      warnings.push(table + ': không tải được dữ liệu. Kiểm tra kết nối và quyền đọc (RLS).');
     }
-    for (const arr of [state.guides, state.adminGuides]) {
-      if (Array.isArray(arr)) arr.forEach((g) => add(g?.cover_image));
+  }
+
+  async function verifyReferences(ctx) {
+    const refs = new Set(), warnings = [];
+    if (!ctx.origin) warnings.push('Không xác minh được địa chỉ dự án Storage.');
+    await Promise.all(Object.entries(mediaSources).map(([table, columns]) => readReferences(ctx, table, columns, refs, warnings)));
+    // Counts alone cannot distinguish an empty table from RLS filtering private rows.
+    try {
+      const { data, error } = await sb.rpc('is_admin');
+      if (error || data !== true) throw new Error();
+    } catch {
+      warnings.push('Không xác minh được quyền ADMIN trên máy chủ (RLS).');
     }
-    if (Array.isArray(state.species)) state.species.forEach((sp) => add(sp?.image_url));
-    add(state.settings?.brand?.banner_image_url);
-    return refs;
+    if (!sameSession(ctx)) warnings.push('Phiên quản trị hoặc cấu hình dự án không còn hợp lệ.');
+    return { refs, warnings };
   }
 
   function classifyStoragePath(p) {
@@ -729,49 +798,111 @@
     return 'File cũ / khác';
   }
 
-  async function listBucketRecursive(prefix = '', out = [], depth = 0) {
-    if (depth > 3 || out.length >= 1000) return out;
-    const { data, error } = await sb.storage.from('listings').list(prefix, { limit: 200, sortBy: { column: 'name', order: 'asc' } });
-    if (error || !Array.isArray(data)) return out;
-    for (const item of data) {
-      if (!item?.name || item.name === '.emptyFolderPlaceholder') continue;
-      const full = prefix ? `${prefix}/${item.name}` : item.name;
-      if (item.id === null || !item.metadata) {
-        await listBucketRecursive(full, out, depth + 1);
-      } else {
-        out.push({ path: full, size: Number(item.metadata?.size || 0), updated_at: item.updated_at || item.created_at || '' });
+  async function listStorage(ctx, targets) {
+    // For rechecks only the selected objects' parent folders need listing.
+    const folders = targets ? new Set(targets.map(p => p.split('/').slice(0, -1).join('/'))) : new Set(['']);
+    const files = new Map();
+    const warnings = [];
+    for (const prefix of folders) {
+      const seen = new Set();
+      try {
+        while (true) {
+          if (!sameSession(ctx)) throw new Error();
+          const { data, error } = await sb.storage.from('listings').list(prefix, {
+            limit: storagePage, offset: seen.size, sortBy: { column: 'name', order: 'asc' }
+          });
+          if (error || !Array.isArray(data) || data.length > storagePage) throw new Error();
+          // Continue through short server-capped pages until the first empty page.
+          if (!data.length) break;
+          for (const entry of data) {
+            const name = entry?.name;
+            if (!name || typeof name !== 'string' || name.includes('/') || seen.has(name)) throw new Error();
+            seen.add(name);
+            const path = prefix ? prefix + '/' + name : name;
+            if (name === '.emptyFolderPlaceholder' || !isSafeStoragePath(path)) continue;
+            if (entry.id === null) {
+              if (!targets) folders.add(path);
+            } else {
+              if (!entry.id) throw new Error();
+              files.set(path, { path, id: entry.id, size: Number(entry.metadata?.size) || 0,
+                updated_at: entry.updated_at || entry.created_at || '', group: classifyStoragePath(path) });
+            }
+          }
+        }
+      } catch {
+        warnings.push('Storage: không đọc đủ thư mục ' + (prefix || '/') + ' (lỗi quyền, kết nối hoặc phân trang).');
+        break;
       }
-      if (out.length >= 1000) break;
     }
-    return out;
+    return { files, warnings };
   }
 
+  const storageContext = () => ({ version: authVersion, uid: state.user?.id, origin: projectOrigin() });
+  const fileVersion = file => file && JSON.stringify([file.id, file.updated_at, file.size]);
+
   async function scanOrphanStorage() {
-    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền quét Storage.' };
-    const refs = collectReferencedStoragePaths();
-    const files = await listBucketRecursive('');
-    const orphans = files
-      .filter((f) => isSafeStoragePath(f.path) && !refs.has(f.path))
-      .map((f) => ({ ...f, group: classifyStoragePath(f.path) }));
-    const totalBytes = orphans.reduce((sum, f) => sum + (Number.isFinite(f.size) ? f.size : 0), 0);
-    return { ok: true, totalScanned: files.length, totalReferenced: refs.size, orphans, totalBytes };
+    storagePreview = null;
+    if (!storageAdmin()) return { ok: false, completeScan: false, message: 'Chỉ ADMIN mới có quyền quét Storage.' };
+    const ctx = storageContext();
+    storagePreview = ctx;
+    const [{ files, warnings }, check] = await Promise.all([listStorage(ctx), verifyReferences(ctx)]);
+    if (storagePreview !== ctx || ctx.version !== authVersion || !storageAdmin()) {
+      return { ok: false, completeScan: false, message: 'Phiên quét đã thay đổi. Vui lòng quét lại.' };
+    }
+    warnings.push(...check.warnings);
+    const completeScan = warnings.length === 0;
+    const orphans = [...files.values()].filter(file => !check.refs.has(file.path));
+    if (completeScan) ctx.allowed = new Map(orphans.map(file => [file.path, fileVersion(file)]));
+    else storagePreview = null;
+    const totalBytes = orphans.reduce((sum, f) => sum + f.size, 0);
+    return { ok: true, completeScan, warnings, totalScanned: files.size, totalReferenced: check.refs.size, orphans, totalBytes };
+  }
+
+  async function removeVerified(ctx, paths) {
+    let deleted = 0;
+    const stop = reason => ({ ok: false, deleted, failed: [reason], message: 'Đã xác nhận xóa ' + deleted + ' file. ' + reason });
+    try {
+      for (let i = 0; i < paths.length; i += 50) {
+        const batch = paths.slice(i, i + 50);
+        const { files, warnings } = await listStorage(ctx, batch);
+        if (warnings.length) return stop(warnings[0]);
+        if (batch.some(p => !files.has(p) || (ctx.allowed && ctx.allowed.get(p) !== fileVersion(files.get(p))))) {
+          return stop('File đã thay đổi hoặc không còn tồn tại.');
+        }
+        // Re-read *after* confirmation or the database mutation, including the edited row.
+        const check = await verifyReferences(ctx);
+        if (check.warnings.length) return stop(check.warnings.join(' '));
+        const unused = batch.filter(p => !check.refs.has(p));
+        if (ctx.allowed && unused.length !== batch.length) return stop('Có file đang được sử dụng.');
+        if (!unused.length) continue;
+        if (!sameSession(ctx)) return stop('Phiên quản trị đã thay đổi.');
+        const { data, error } = await sb.storage.from('listings').remove(unused);
+        if (error || !Array.isArray(data)) return stop('Storage không xác nhận thao tác xóa.');
+        const removed = new Set(data.map(file => file.name));
+        const confirmed = unused.filter(p => removed.has(p)).length;
+        deleted += confirmed;
+        if (confirmed !== unused.length) return stop('Storage chỉ xác nhận một phần. Kiểm tra quyền xóa (RLS).');
+      }
+      return { ok: true, deleted, failed: [], message: 'Đã xóa ' + deleted + ' file mồ côi.' };
+    } catch { return stop('Không xác minh được kết quả. Kiểm tra kết nối và quét lại.'); }
   }
 
   async function deleteOrphanStoragePaths(paths) {
-    if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền xóa Storage.' };
-    const refs = collectReferencedStoragePaths();
-    const clean = [...new Set((Array.isArray(paths) ? paths : []).map((p) => String(p || '').trim()))]
-      .filter((p) => isSafeStoragePath(p) && !refs.has(p));
-    if (!clean.length) return { ok: false, message: 'Không có file mồ côi hợp lệ nào để xóa.' };
-    let deleted = 0;
-    const failed = [];
-    for (let i = 0; i < clean.length; i += 50) {
-      const batch = clean.slice(i, i + 50);
-      const { error } = await sb.storage.from('listings').remove(batch);
-      if (error) failed.push(error.message);
-      else deleted += batch.length;
+    const ctx = storagePreview;
+    if (!ctx?.allowed || !sameSession(ctx)) return failed('Chưa có lần quét đầy đủ trong phiên ADMIN này.');
+    const selected = Array.isArray(paths) ? [...new Set(paths)] : [];
+    if (!selected.length || selected.some(p => !isSafeStoragePath(p) || !ctx.allowed.has(p))) {
+      return failed('Hãy chọn file hợp lệ từ danh sách vừa quét.');
     }
-    return { ok: failed.length === 0, deleted, failed, message: failed.length ? `Đã xóa ${deleted} file, lỗi: ${failed[0]}` : `Đã xóa ${deleted} file mồ côi.` };
+    storagePreview = null;
+    return removeVerified(ctx, selected);
+  }
+
+  async function removeStorageFilesBestEffort(urls, removed) {
+    // Ordinary sellers cannot see private rows under RLS; defer their cleanup to an admin scan.
+    if (!storageAdmin()) return;
+    const paths = [...new Set(urls.map(extractStoragePath).filter(Boolean))];
+    if (paths.length) await removeVerified({ ...storageContext(), removed }, paths);
   }
 
   async function bulkPatchListings(ids, patch) {
@@ -810,7 +941,7 @@
     if (row.is_published && !row.content) return { ok: false, message: 'Bài xuất bản cần có nội dung.' };
     const oldCover = item.id ? state.adminGuides.find((g) => g.id === item.id)?.cover_image : '';
     const res = item.id
-      ? await sb.from('care_guides').update(row).eq('id', item.id)
+      ? await sb.from('care_guides').update(row).eq('id', item.id).select('id').single()
       : await sb.from('care_guides').insert(row);
     if (res.error) return { ok: false, message: res.error.message };
     if (oldCover && oldCover !== row.cover_image) await removeStorageFilesBestEffort([oldCover]);
@@ -818,11 +949,11 @@
     return { ok: true };
   }
 
-  async function deleteGuide(id, coverImage = '') {
+  async function deleteGuide(id) {
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
-    const { error } = await sb.from('care_guides').delete().eq('id', id);
+    const { data, error } = await sb.from('care_guides').delete().eq('id', id).select('cover_image').single();
     if (error) return { ok: false, message: error.message };
-    if (coverImage) await removeStorageFilesBestEffort([coverImage]);
+    await removeStorageFilesBestEffort([data.cover_image], { table: 'care_guides', id });
     await Promise.all([refreshPublicData(), fetchAdminGuides()]);
     return { ok: true };
   }
@@ -838,34 +969,30 @@
       is_visible: item.is_visible !== false,
       sort_order: Number(item.sort_order) || 100
     };
+    const previous = item.id && state.adminFeedbacks.find(f => f.id === item.id)?.image_url;
     const res = item.id
-      ? await sb.from('customer_feedbacks').update(row).eq('id', item.id)
+      ? await sb.from('customer_feedbacks').update(row).eq('id', item.id).select('id').single()
       : await sb.from('customer_feedbacks').insert(row);
     if (res.error) return { ok: false, message: res.error.message };
+    if (previous && previous !== row.image_url) await removeStorageFilesBestEffort([previous]);
     await Promise.all([refreshPublicData(), fetchAdminFeedbacks()]);
     return { ok: true };
   }
 
-  async function deleteFeedback(id, imageUrl = '') {
+  async function deleteFeedback(id) {
     if (!sb || state.user?.role !== 'ADMIN') return { ok: false, message: 'Chỉ ADMIN mới có quyền.' };
-    const { error } = await sb.from('customer_feedbacks').delete().eq('id', id);
+    const { data, error } = await sb.from('customer_feedbacks').delete().eq('id', id).select('image_url').single();
     if (error) return { ok: false, message: error.message };
-    if (imageUrl) await removeStorageFilesBestEffort([imageUrl]);
+    await removeStorageFilesBestEffort([data.image_url], { table: 'customer_feedbacks', id });
     await Promise.all([refreshPublicData(), fetchAdminFeedbacks()]);
     return { ok: true };
   }
 
   async function deleteListing(id) {
     if (!sb || !id) return { ok: false, message: 'Không thể xóa tin.' };
-    const target = state.adminListings.find((x) => x.id === id)
-      || state.myListings.find((x) => x.id === id)
-      || state.listings.find((x) => x.id === id);
-    const mediaToClean = target
-      ? [...(Array.isArray(target.images) ? target.images : []), target.video_url].filter(Boolean)
-      : [];
-    const { error } = await sb.from('listings').delete().eq('id', id);
+    const { data, error } = await sb.from('listings').delete().eq('id', id).select('images,video_url').single();
     if (error) return { ok: false, message: error.message };
-    await removeStorageFilesBestEffort(mediaToClean, id);
+    await removeStorageFilesBestEffort([...(Array.isArray(data.images) ? data.images : []), data.video_url], { table: 'listings', id });
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true };
   }
@@ -1204,16 +1331,6 @@
       state.adminUsers = res.users;
       state.adminUsersLoaded = true;
       emit();
-    } else if (sb && state.user?.role === 'ADMIN') {
-      // Fallback trực tiếp qua RLS nếu chưa deploy /api/admin
-      const { data } = await sb.from('profiles').select(PROFILE_SELECT).order('created_at', { ascending: false });
-      if (admin !== state.user) return { ok: false };
-      if (Array.isArray(data)) {
-        state.adminUsers = data;
-        state.adminUsersLoaded = true;
-        emit();
-        return { ok: true, users: data };
-      }
     }
     return res;
   }
@@ -1333,59 +1450,20 @@
     updateContactMessage, updateReport,
     fetchAdminUsers,
     adminSetRole: async (userId, role) => {
-      const res = await adminApi('POST', { action: 'SET_ROLE', userId, role });
-      if (res.ok || res.denied) return res;
-      if (sb && state.user?.role === 'ADMIN') {
-        const { error } = await sb.from('profiles').update({ role }).eq('id', userId);
-        if (!error) return { ok: true, role };
-        return { ok: false, message: error.message };
-      }
-      return res;
+      return adminApi('POST', { action: 'SET_ROLE', userId, role });
     },
     adminSetBanned: async (userId, isBanned) => {
-      const res = await adminApi('POST', { action: 'SET_BANNED', userId, isBanned });
-      if (res.ok || res.denied) return res;
-      if (sb && state.user?.role === 'ADMIN') {
-        const { error } = await sb.from('profiles').update({ is_banned: Boolean(isBanned) }).eq('id', userId);
-        if (!error) return { ok: true, is_banned: Boolean(isBanned) };
-        return { ok: false, message: error.message };
-      }
-      return res;
+      return adminApi('POST', { action: 'SET_BANNED', userId, isBanned });
     },
     adminSetVerified: async (userId, isVerified) => {
-      const res = await adminApi('POST', { action: 'SET_VERIFIED', userId, isVerified });
-      if (res.ok || res.denied) return res;
-      if (sb && state.user?.role === 'ADMIN') {
-        const { error } = await sb.from('profiles').update({ is_verified_seller: Boolean(isVerified) }).eq('id', userId);
-        if (!error) return { ok: true, is_verified_seller: Boolean(isVerified) };
-        return { ok: false, message: error.message };
-      }
-      return res;
+      return adminApi('POST', { action: 'SET_VERIFIED', userId, isVerified });
     },
     adminSendNotification: async (payload) => {
-      const res = await adminApi('POST', Object.assign({ action: 'SEND_NOTIFICATION' }, payload));
-      if (res.ok || res.denied) return res;
-      if (sb && state.user?.role === 'ADMIN') {
-        let targetIds = [];
-        if (payload.broadcast) {
-          const { data } = await sb.from('profiles').select('id');
-          targetIds = Array.isArray(data) ? data.map((u) => u.id) : [];
-        } else if (payload.userId) {
-          targetIds = [payload.userId];
-        }
-        if (!targetIds.length) return { ok: true, sent: 0 };
-        const rows = targetIds.map((uid) => ({
-          user_id: uid,
-          title: String(payload.title || '').trim().slice(0, 120),
-          body: String(payload.body || '').trim().slice(0, 500),
-          link: String(payload.link || '#/').trim().slice(0, 200),
-          type: 'SYSTEM'
-        }));
-        const { error } = await sb.from('notifications').insert(rows);
-        if (!error) return { ok: true, sent: rows.length };
-        return { ok: false, message: error.message };
+      const link = String(payload.link || '#/').trim();
+      if (link.length > 200 || !window.CCMBUtil.safeUrl(link) || !/^#?\/(?:[a-z0-9-]|\?|$)/i.test(link)) {
+        return failed('Hãy dùng liên kết nội bộ, ví dụ #/cam-nang.');
       }
-      return res;
+      return adminApi('POST', { ...payload, link, action: 'SEND_NOTIFICATION' });
     }
   };
 })();

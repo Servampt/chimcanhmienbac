@@ -1,6 +1,7 @@
 // GET /share?id=… | ?species=… | ?guide=… — public metadata and SPA redirect.
 import shared from './_public.js';
 const { origin, validGuideSlug, isUuid, publicUrl, readPublic, publicSettings } = shared;
+const limited = shared.rateLimit(120);
 
 function escHtml(str) {
   return String(str ?? '')
@@ -60,41 +61,51 @@ function firstImage(row) {
 
 async function getListing(id) {
   const column = isUuid(id) ? 'id' : 'code';
-  if (column === 'code' && !/^[A-Za-z0-9_-]{3,32}$/.test(id)) return null;
   const { rows } = await readPublic(`listings?${column}=eq.${encodeURIComponent(id)}&status=in.(APPROVED,RESERVED,SOLD)&select=id,code,title,price,price_negotiable,status,province,district,images,species(name),accessory_categories(name)&limit=1`);
   const row = rows[0];
-  return isUuid(row?.id) && ['APPROVED', 'RESERVED', 'SOLD'].includes(row.status) ? row : null;
+  if (!isUuid(row?.id) || !['APPROVED', 'RESERVED', 'SOLD'].includes(row.status)) return null;
+  return row[column] === (column === 'id' ? id.toLowerCase() : id) ? row : null;
 }
 
 async function getSpecies(key) {
   const column = isUuid(key) ? 'id' : 'slug';
-  const { rows } = await readPublic(`species?${column}=eq.${encodeURIComponent(key)}&select=id,name,slug,image_url&limit=1`);
+  const { rows } = await readPublic(`species?${column}=eq.${encodeURIComponent(key)}&is_active=eq.true&select=id,name,slug,image_url,is_active&limit=1`);
   const sp = rows[0];
-  if (!sp?.id) return null;
-  const listings = await readPublic(`listings?species_id=eq.${encodeURIComponent(sp.id)}&status=in.(APPROVED,RESERVED)&select=id,images&order=is_pinned.desc,created_at.desc&limit=12`, true);
-  const coverImage = listings.rows.map(firstImage).find(Boolean) || publicUrl(sp.image_url);
-  return { ...sp, count: listings.count, coverImage };
+  if (!isUuid(sp?.id) || sp.is_active !== true || sp[column] !== (column === 'id' ? key.toLowerCase() : key)) return null;
+  const listings = await readPublic(`listings?species_id=eq.${encodeURIComponent(sp.id)}&status=in.(APPROVED,RESERVED)&select=id,images,status&order=is_pinned.desc,created_at.desc&limit=12`, true);
+  const visible = listings.rows.filter(row => isUuid(row?.id) && ['APPROVED', 'RESERVED'].includes(row.status));
+  const coverImage = visible.map(firstImage).find(Boolean) || publicUrl(sp.image_url);
+  const count = visible.length === listings.rows.length ? listings.count : visible.length;
+  return { ...sp, count, coverImage };
 }
 
 async function getGuide(slug, settings) {
-  if (!validGuideSlug(slug) || !(await settings).ready) return null;
+  if (!(await settings).ready) return null;
   const { rows } = await readPublic(`care_guides?slug=eq.${slug}&is_published=eq.true&select=slug,title,summary,cover_image,category,is_published,created_at,updated_at&limit=1`);
   const row = rows[0];
   return row?.is_published === true && row.slug === slug ? row : null;
 }
 
 export default async function handler(req, res) {
-  if (req.method !== 'GET') return res.status(405).send('Method Not Allowed');
+  res.setHeader('Cache-Control', 'no-store'); // A previously public item may become hidden.
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    return res.status(405).send('Method Not Allowed');
+  }
+  if (limited(req, res)) return;
 
-  const rawId = queryText(req.query?.id);
-  const rawSpecies = queryText(req.query?.species);
-  const rawGuide = queryText(req.query?.guide);
-  const isSpecies = !rawId && /^[A-Za-z0-9_-]{1,64}$/.test(rawSpecies);
-  const isGuide = !rawId && !rawSpecies && Boolean(rawGuide);
-  const settings = publicSettings();
+  const query = req.query || {};
+  const keys = ['id', 'species', 'guide'].filter(key => Object.hasOwn(query, key));
+  const key = keys.length === 1 ? keys[0] : '';
+  const value = key ? queryText(query[key]) : '';
+  const rawId = key === 'id' && (isUuid(value) || /^[A-Za-z0-9_-]{3,32}$/.test(value)) ? value : '';
+  const rawSpecies = key === 'species' && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : '';
+  const rawGuide = key === 'guide' && validGuideSlug(value) ? value : '';
+  const settings = publicSettings(Boolean(rawId || rawSpecies || rawGuide));
   const listing = rawId ? await getListing(rawId) : null;
-  const speciesInfo = isSpecies ? await getSpecies(rawSpecies) : null;
-  const guide = isGuide ? await getGuide(rawGuide, settings) : null;
+  const speciesInfo = rawSpecies ? await getSpecies(rawSpecies) : null;
+  const guide = rawGuide ? await getGuide(rawGuide, settings) : null;
+  if (keys.length && !listing && !speciesInfo && !guide) res.setHeader('X-Robots-Tag', 'noindex');
   const { contact } = await settings;
   const contactLabel = `Liên hệ Zalo ${contact.contact_name}: ${contact.hotline}`;
   const fallbackImage = `${origin}/assets/og-cover.png`;
@@ -145,7 +156,7 @@ export default async function handler(req, res) {
     targetPath = `/#/?species=${encodeURIComponent(speciesInfo.id)}`;
     shareUrl = `${origin}/share?species=${encodeURIComponent(speciesInfo.slug || speciesInfo.id)}`;
     ctaLabel = `Xem tin ${speciesInfo.name}`;
-  } else if (isSpecies) {
+  } else if (rawSpecies) {
     targetPath = `/#/?species=${encodeURIComponent(rawSpecies)}`;
     shareUrl = `${origin}/share?species=${encodeURIComponent(rawSpecies)}`;
     ctaLabel = 'Mở xem danh mục chim';
@@ -165,16 +176,14 @@ export default async function handler(req, res) {
       datePublished: dateIso(guide.created_at), dateModified: dateIso(guide.updated_at),
       publisher: { '@type': 'Organization', name: 'chimcanhmienbac' }
     };
-  } else if (isGuide) {
+  } else if (key === 'guide') {
     targetPath = '/#/cam-nang';
     ogTitle = 'Cẩm nang nuôi chim — chimcanhmienbac';
     ctaLabel = 'Xem cẩm nang';
-    res.setHeader('X-Robots-Tag', 'noindex');
   }
 
-  const targetUrl = `${origin}${targetPath}`;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', isGuide ? 'no-store' : 'public, s-maxage=120, stale-while-revalidate=300');
+  if (req.method === 'HEAD') return res.status(200).end();
 
   return res.status(200).send(`<!DOCTYPE html>
 <html lang="vi">
@@ -203,7 +212,6 @@ export default async function handler(req, res) {
     <p style="font-size:0.9rem;color:#4f5e56;margin:0 0 16px;">${escHtml(ogDesc)}</p>
     <a href="${escHtml(targetPath)}" style="display:inline-block;background:#1a4f35;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px;">${escHtml(ctaLabel)}</a>
   </main>
-  <script>window.location.replace(${scriptJson(targetUrl)});</script>
 </body>
 </html>`);
 }

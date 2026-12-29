@@ -1,0 +1,9 @@
+# Local tools, tests, source notes and database scripts are not site assets.
+AGENTS.md
+context.md
+.agents/
+scripts/
+tests/
+supabase/
+node_modules/
+.env*

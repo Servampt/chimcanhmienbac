@@ -5,7 +5,8 @@
 // đang APPROVED / RESERVED và các bài cẩm nang đã xuất bản.
 // =========================================================
 
-const { origin, validGuideSlug, isUuid, readPublic, publicSettings } = require('./_public.js');
+const { origin, validGuideSlug, isUuid, readPublic, publicSettings, rateLimit } = require('./_public.js');
+const limited = rateLimit(30);
 
 function escXml(str) {
   return String(str ?? '')
@@ -17,7 +18,7 @@ function escXml(str) {
 }
 
 function formatLastmod(iso) {
-  if (!iso) return '';
+  if (typeof iso !== 'string') return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toISOString().slice(0, 10);
@@ -35,6 +36,14 @@ function buildXml(urls) {
 }
 
 module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    return res.status(405).send('Method Not Allowed');
+  }
+  if (limited(req, res)) return;
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  if (req.method === 'HEAD') return res.status(200).end();
   const today = new Date().toISOString().slice(0, 10);
 
   const staticUrls = [
@@ -55,8 +64,6 @@ module.exports = async function handler(req, res) {
       changefreq: 'weekly', priority: '0.7'
     }));
 
-  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=60');
   return res.status(200).send(buildXml([...staticUrls, ...listingUrls, ...guides]));
 };
 
@@ -65,7 +72,8 @@ async function guideUrls() {
   const urls = [];
   // Respect the 50,000-URL sitemap limit and Supabase's server-side page cap.
   let offset = 0;
-  while (offset < 49497) {
+  // Bound work even when upstream returns only a few rows per page.
+  for (let page = 0; page < 50 && offset < 49497; page++) {
     const { rows, count } = await readPublic(`care_guides?select=slug,is_published,updated_at,created_at&is_published=eq.true&order=slug.asc&limit=1000&offset=${offset}`, true);
     for (const row of rows) {
       if (row?.is_published !== true || !validGuideSlug(row.slug)) continue;

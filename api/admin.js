@@ -1,154 +1,117 @@
-// =========================================================
-// Vercel Serverless Function: /api/admin (chimcanhmienbac)
-// Bảo vệ bằng Supabase JWT + kiểm tra role === 'ADMIN'.
-// Cho phép Admin xem danh sách user, khóa/mở khóa, tích uy tín,
-// đổi quyền USER/ADMIN và gửi thông báo riêng hoặc toàn web.
-// =========================================================
-
+// Vercel /api/admin — Supabase Auth verifies the access token; a fresh profile
+// determines privileges. Never authorize from user-editable JWT metadata.
 import shared from './_public.js';
 
-function safeJsonParse(raw) {
-  try {
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+const limited = shared.rateLimit(60);
+const broadcastLimited = shared.rateLimit(5);
+const fields = 'id,email,full_name,phone,zalo,province,district,role,is_verified_seller,is_banned,sold_count,rating_avg,rating_count,created_at';
+
+function invalid(res, error) {
+  return res.status(400).json({ error });
+}
+
+async function notify(req, res, request, body) {
+  const { userId, broadcast = false } = body;
+  if (typeof broadcast !== 'boolean' || (broadcast ? userId != null : !shared.isUuid(userId))) {
+    return invalid(res, 'Người nhận thông báo không hợp lệ.');
   }
+  if (typeof body.title !== 'string' || !body.title.trim() || (body.body != null && typeof body.body !== 'string')) {
+    return invalid(res, 'Vui lòng kiểm tra tiêu đề và nội dung thông báo.');
+  }
+  const title = body.title.trim().slice(0, 120);
+  const message = (body.body || '').trim().slice(0, 500);
+  const link = typeof body.link === 'string' ? body.link.trim() : '';
+  if ((body.link != null && typeof body.link !== 'string') || link.length > 200 || (link && !shared.publicUrl(link))) {
+    return invalid(res, 'Liên kết không hợp lệ. Hãy dùng đường dẫn nội bộ hoặc địa chỉ HTTP(S) tối đa 200 ký tự.');
+  }
+
+  let targetIds = [userId];
+  if (broadcast) {
+    if (broadcastLimited(req, res)) return;
+    const all = await request('/rest/v1/profiles?select=id', { headers: { Prefer: 'count=exact' } });
+    const users = all.ok ? await all.json() : null;
+    const total = all.headers.get('content-range')?.match(/\/(\d+)$/)?.[1];
+    if (!Array.isArray(users) || users.length !== Number(total) || users.some(u => !shared.isUuid(u?.id))) {
+      return res.status(502).json({ error: 'Không tải đủ danh sách người nhận.' });
+    }
+    targetIds = users.map(u => u.id);
+  }
+  if (targetIds.length) {
+    const rows = targetIds.map(user_id => ({ user_id, title, body: message, link: link || '#/', type: 'SYSTEM' }));
+    const insert = await request('/rest/v1/notifications', { method: 'POST', body: JSON.stringify(rows) });
+    if (!insert.ok) return res.status(502).json({ error: 'Không gửi được thông báo.' });
+  }
+  return res.status(200).json({ ok: true, sent: targetIds.length });
 }
 
 export default async function handler(req, res) {
-  const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceKey) {
-    return res.status(500).json({ error: 'Thiếu SUPABASE_URL hoặc SUPABASE_SERVICE_ROLE_KEY trên Vercel.' });
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, POST');
+    return res.status(405).json({ error: 'Method Not Allowed' });
   }
+  if (limited(req, res)) return;
+  const header = req.headers?.authorization;
+  const token = typeof header === 'string' && /^Bearer +([\w.-]{1,8192})$/i.exec(header)?.[1];
+  if (!token) return res.status(401).json({ error: 'Thiếu token đăng nhập hợp lệ.' });
 
-  const authHeader = String(req.headers['authorization'] || '');
-  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-  if (!token) {
-    return res.status(401).json({ error: 'Thiếu token đăng nhập.' });
-  }
+  const base = shared.projectOrigin(process.env.SUPABASE_URL);
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!base || !serviceKey) return res.status(500).json({ error: 'Dịch vụ quản trị chưa sẵn sàng.' });
+  const headers = { apikey: serviceKey, 'Content-Type': 'application/json' };
+  if (!serviceKey.startsWith('sb_secret_')) headers.Authorization = `Bearer ${serviceKey}`;
+  const request = (path, options = {}) => fetch(`${base}${path}`, {
+    ...options, headers: { ...headers, ...options.headers }, redirect: 'error', signal: AbortSignal.timeout(5000)
+  });
 
   try {
-    const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      headers: { apikey: serviceKey, Authorization: `Bearer ${token}` }
-    });
-    if (!userRes.ok) {
+    const auth = await request('/auth/v1/user', { headers: { Authorization: `Bearer ${token}` } });
+    if (!auth.ok) return res.status(auth.status >= 500 ? 502 : 401).json({ error: 'Không xác thực được phiên đăng nhập.' });
+    const user = await auth.json();
+    if (!shared.isUuid(user?.id) || user.is_anonymous === true) {
       return res.status(401).json({ error: 'Phiên đăng nhập không hợp lệ.' });
     }
-    const authUser = safeJsonParse(await userRes.text());
-    if (!authUser?.id) {
-      return res.status(401).json({ error: 'Không đọc được thông tin tài khoản.' });
-    }
-
-    const profRes = await fetch(
-      `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(authUser.id)}&select=id,role,is_banned`,
-      { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
-    );
-    const profs = safeJsonParse(await profRes.text());
-    if (!profRes.ok || !Array.isArray(profs) || profs[0]?.role !== 'ADMIN' || profs[0]?.is_banned) {
+    const profile = await request(`/rest/v1/profiles?id=eq.${user.id}&select=id,role,is_banned`);
+    const rows = profile.ok ? await profile.json() : null;
+    if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.id !== user.id ||
+        rows[0].role !== 'ADMIN' || rows[0].is_banned !== false) {
       return res.status(403).json({ error: 'Chỉ tài khoản ADMIN mới có quyền thực hiện.' });
     }
 
     if (req.method === 'GET') {
-      const usersRes = await fetch(
-        `${supabaseUrl}/rest/v1/profiles?select=id,email,full_name,phone,zalo,province,district,role,is_verified_seller,is_banned,sold_count,rating_avg,rating_count,created_at&order=created_at.desc`,
-        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
-      );
-      const users = safeJsonParse(await usersRes.text());
-      if (!usersRes.ok) {
-        return res.status(500).json({ error: 'Không tải được danh sách thành viên.' });
-      }
-      return res.status(200).json({ ok: true, users: Array.isArray(users) ? users : [] });
+      const list = await request(`/rest/v1/profiles?select=${fields}&order=created_at.desc`);
+      const users = list.ok ? await list.json() : null;
+      if (!Array.isArray(users)) return res.status(502).json({ error: 'Không tải được danh sách thành viên.' });
+      return res.status(200).json({ ok: true, users });
     }
 
-    if (req.method === 'POST') {
-      const body = req.body || {};
-      const { action, userId } = body;
-
-      if (action === 'SET_ROLE') {
-        if (!userId || !['USER', 'ADMIN'].includes(body.role)) {
-          return res.status(400).json({ error: 'Thiếu userId hoặc role không hợp lệ.' });
-        }
-        const upd = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
-          body: JSON.stringify({ role: body.role })
-        });
-        if (!upd.ok) return res.status(500).json({ error: 'Không cập nhật được quyền.' });
-        return res.status(200).json({ ok: true, role: body.role });
-      }
-
-      if (action === 'SET_BANNED') {
-        if (!userId || userId === authUser.id) {
-          return res.status(400).json({ error: 'Không thể tự khóa tài khoản đang đăng nhập.' });
-        }
-        const isBanned = Boolean(body.isBanned);
-        const upd = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
-          body: JSON.stringify({ is_banned: isBanned })
-        });
-        if (!upd.ok) return res.status(500).json({ error: 'Không cập nhật được trạng thái khóa.' });
-        return res.status(200).json({ ok: true, is_banned: isBanned });
-      }
-
-      if (action === 'SET_VERIFIED') {
-        if (!userId) return res.status(400).json({ error: 'Thiếu userId.' });
-        const verified = Boolean(body.isVerified);
-        const upd = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
-          body: JSON.stringify({ is_verified_seller: verified })
-        });
-        if (!upd.ok) return res.status(500).json({ error: 'Không cập nhật được tích uy tín.' });
-        return res.status(200).json({ ok: true, is_verified_seller: verified });
-      }
-
-      if (action === 'SEND_NOTIFICATION') {
-        const title = String(body.title || '').trim().slice(0, 120);
-        const msgBody = String(body.body || '').trim().slice(0, 500);
-        const link = typeof body.link === 'string' ? body.link.trim() : '';
-        if ((body.link != null && typeof body.link !== 'string') || link.length > 200 || (link && !shared.publicUrl(link))) {
-          return res.status(400).json({ error: 'Liên kết không hợp lệ. Hãy dùng đường dẫn nội bộ hoặc địa chỉ HTTP(S) tối đa 200 ký tự.' });
-        }
-        if (!title) return res.status(400).json({ error: 'Vui lòng nhập tiêu đề thông báo.' });
-
-        let targetIds = [];
-        if (body.broadcast) {
-          const allRes = await fetch(`${supabaseUrl}/rest/v1/profiles?select=id`, {
-            headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }
-          });
-          const allUsers = safeJsonParse(await allRes.text());
-          targetIds = Array.isArray(allUsers) ? allUsers.map((u) => u.id) : [];
-        } else if (userId) {
-          targetIds = [userId];
-        } else {
-          return res.status(400).json({ error: 'Thiếu người nhận thông báo.' });
-        }
-
-        if (!targetIds.length) return res.status(200).json({ ok: true, sent: 0 });
-        const rows = targetIds.map((uid) => ({
-          user_id: uid,
-          title,
-          body: msgBody,
-          link: link || '#/',
-          type: 'SYSTEM'
-        }));
-        const ins = await fetch(`${supabaseUrl}/rest/v1/notifications`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
-          body: JSON.stringify(rows)
-        });
-        if (!ins.ok) return res.status(500).json({ error: 'Không gửi được thông báo.' });
-        return res.status(200).json({ ok: true, sent: rows.length });
-      }
-
-      return res.status(400).json({ error: 'Action không hợp lệ.' });
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid(res, 'Dữ liệu không hợp lệ.');
+    const { action, userId } = body;
+    if (action === 'SEND_NOTIFICATION') return await notify(req, res, request, body);
+    if (!shared.isUuid(userId)) return invalid(res, 'Mã tài khoản không hợp lệ.');
+    if (userId.toLowerCase() === user.id.toLowerCase() && ['SET_ROLE', 'SET_BANNED'].includes(action)) {
+      return invalid(res, 'Không thể tự khóa hoặc đổi quyền tài khoản đang đăng nhập.');
     }
-
-    return res.status(405).json({ error: 'Method Not Allowed' });
-  } catch (err) {
-    console.error('Admin API error:', err);
-    return res.status(500).json({ error: 'Lỗi máy chủ nội bộ.' });
+    let patch;
+    if (action === 'SET_ROLE' && ['USER', 'ADMIN'].includes(body.role)) {
+      patch = { role: body.role };
+    } else if (action === 'SET_BANNED' && typeof body.isBanned === 'boolean') {
+      patch = { is_banned: body.isBanned };
+    } else if (action === 'SET_VERIFIED' && typeof body.isVerified === 'boolean') {
+      patch = { is_verified_seller: body.isVerified };
+    } else {
+      return invalid(res, 'Thao tác hoặc giá trị không hợp lệ.');
+    }
+    const result = await request(`/rest/v1/profiles?id=eq.${userId}&select=id`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch)
+    });
+    const changed = result.ok ? await result.json() : null;
+    if (!Array.isArray(changed) || changed.length !== 1 || changed[0]?.id !== userId.toLowerCase()) {
+      return res.status(502).json({ error: 'Không cập nhật được tài khoản.' });
+    }
+    return res.status(200).json({ ok: true, ...patch });
+  } catch {
+    return res.status(502).json({ error: 'Không thể kết nối dịch vụ quản trị.' });
   }
 }
