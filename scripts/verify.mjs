@@ -63,6 +63,10 @@ if (process.argv.includes('--live')) {
     return res;
   }
   const start = performance.now();
+  const sync = await fetch(origin + '/api/sync-youtube', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000) });
+  assert([401, 403].includes(sync.status), 'Unexpected anonymous sync HTTP ' + sync.status);
+  console.log('Anonymous YouTube sync HTTP', sync.status);
+  await sync.body.cancel();
   const home = await get('/');
   const body = await home.text();
   console.log(`Home HTTP 200, HTML ${Math.round(performance.now()-start)} ms, ${body.match(/styles\.css\?v=([\w-]+)/)?.[1]}`);

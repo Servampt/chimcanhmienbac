@@ -629,7 +629,7 @@
   document.getElementById('nav-finder').addEventListener('click', () => revealHome('bird-finder-section'));
   // Only public route chunks are speculatively fetched. Admin stays behind the role gate.
   const chunks = new Map([['/clip','reels'], ['/cam-nang','guides']]);
-  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb25';
+  const chunkUrl = name => 'js/views/' + name + '.js?v=20261230-ccmb26';
   const prefetched = new Set();
   function hint(event) {
     if (navigator.connection?.saveData) return;
@@ -679,11 +679,12 @@
   // Editor and Studio code are never needed to browse listings. Only constants below
   // can select a chunk, and a failed request can be retried without reloading the SPA.
   const features = {
-    matcher: 'js/features/matcher.js?v=20261230-ccmb25',
-    detail: 'js/views/detail.js?v=20261230-ccmb25',
-    admin: 'js/features/admin-panel.js?v=20261230-ccmb25',
-    listing: 'js/features/listing.js?v=20261230-ccmb25',
-    studio: 'js/features/share-card.js?v=20261230-ccmb25'
+    matcher: 'js/features/matcher.js?v=20261230-ccmb26',
+    detail: 'js/views/detail.js?v=20261230-ccmb26',
+    systemStatus: 'js/features/system-status.js?v=20261230-ccmb26',
+    admin: 'js/features/admin-panel.js?v=20261230-ccmb26',
+    listing: 'js/features/listing.js?v=20261230-ccmb26',
+    studio: 'js/features/share-card.js?v=20261230-ccmb26'
   };
   function loadFeature(key) {
     if (!loading.has(key)) loading.set(key, new Promise((resolve, reject) => {
@@ -699,7 +700,7 @@
     }));
     return loading.get(key);
   }
-  const loadAdminPanel = () => loadFeature('admin').then(() => window.CCMBAdmin);
+  const loadAdminPanel = () => Promise.all([loadFeature('admin'), loadFeature('systemStatus')]).then(() => window.CCMBAdmin);
   // Keep the same API for every entry point (cards, detail and the admin panel).
   const studio = {};
   for (const method of ['openShareCardModal', 'openBatch', 'openDepositSlip']) {
@@ -815,15 +816,15 @@
     if (path === '/lien-he') return renderContactPage();
     if (path === '/ho-so') return renderProfile();
     if (path === '/admin') {
-      if (window.CCMBAdmin) {
-        return window.CCMBAdmin.render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+      if (window.CCMBAdmin && window.CCMBSystemStatus) {
+        return window.CCMBAdmin.render(ui);
       }
       appEl.innerHTML = `<section class="section"><div class="container"><div class="card-panel" style="text-align:center;padding:32px;"><p class="text-muted" style="margin:0;">Đang tải bảng quản trị...</p></div></div></section>`;
       const ticket = revision;
       loadAdminPanel()
         .then((adm) => {
           if (ticket === revision && S.getState().user?.role === 'ADMIN' && getRoute().path === '/admin' && adm) {
-            adm.render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+            adm.render(ui);
           }
         })
         .catch((err) => {

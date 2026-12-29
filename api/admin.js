@@ -51,6 +51,10 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
   if (limited(req, res)) return;
+  return withAdmin(req, res, (user, request) => handleAdmin(req, res, user, request));
+}
+
+export async function withAdmin(req, res, run) {
   const header = req.headers?.authorization;
   const token = typeof header === 'string' && /^Bearer +([\w.-]{1,8192})$/i.exec(header)?.[1];
   if (!token) return res.status(401).json({ error: 'Thiếu token đăng nhập hợp lệ.' });
@@ -78,40 +82,44 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Chỉ tài khoản ADMIN mới có quyền thực hiện.' });
     }
 
-    if (req.method === 'GET') {
-      const list = await request(`/rest/v1/profiles?select=${fields}&order=created_at.desc`);
-      const users = list.ok ? await list.json() : null;
-      if (!Array.isArray(users)) return res.status(502).json({ error: 'Không tải được danh sách thành viên.' });
-      return res.status(200).json({ ok: true, users });
-    }
-
-    const body = req.body;
-    if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid(res, 'Dữ liệu không hợp lệ.');
-    const { action, userId } = body;
-    if (action === 'SEND_NOTIFICATION') return await notify(req, res, request, body);
-    if (!shared.isUuid(userId)) return invalid(res, 'Mã tài khoản không hợp lệ.');
-    if (userId.toLowerCase() === user.id.toLowerCase() && ['SET_ROLE', 'SET_BANNED'].includes(action)) {
-      return invalid(res, 'Không thể tự khóa hoặc đổi quyền tài khoản đang đăng nhập.');
-    }
-    let patch;
-    if (action === 'SET_ROLE' && ['USER', 'ADMIN'].includes(body.role)) {
-      patch = { role: body.role };
-    } else if (action === 'SET_BANNED' && typeof body.isBanned === 'boolean') {
-      patch = { is_banned: body.isBanned };
-    } else if (action === 'SET_VERIFIED' && typeof body.isVerified === 'boolean') {
-      patch = { is_verified_seller: body.isVerified };
-    } else {
-      return invalid(res, 'Thao tác hoặc giá trị không hợp lệ.');
-    }
-    const result = await request(`/rest/v1/profiles?id=eq.${userId}&select=id`, {
-      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch)
-    });
-    const changed = result.ok ? await result.json() : null;
-    if (!Array.isArray(changed) || changed.length !== 1 || changed[0]?.id !== userId.toLowerCase()) {
-      return res.status(502).json({ error: 'Không cập nhật được tài khoản.' });
-    }
-    return res.status(200).json({ ok: true, ...patch });
+    return await run(user, request);
   } catch {
     return res.status(502).json({ error: 'Không thể kết nối dịch vụ quản trị.' });
   }
+}
+
+async function handleAdmin(req, res, user, request) {
+  if (req.method === 'GET') {
+    const list = await request(`/rest/v1/profiles?select=${fields}&order=created_at.desc`);
+    const users = list.ok ? await list.json() : null;
+    if (!Array.isArray(users)) return res.status(502).json({ error: 'Không tải được danh sách thành viên.' });
+    return res.status(200).json({ ok: true, users });
+  }
+
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid(res, 'Dữ liệu không hợp lệ.');
+  const { action, userId } = body;
+  if (action === 'SEND_NOTIFICATION') return await notify(req, res, request, body);
+  if (!shared.isUuid(userId)) return invalid(res, 'Mã tài khoản không hợp lệ.');
+  if (userId.toLowerCase() === user.id.toLowerCase() && ['SET_ROLE', 'SET_BANNED'].includes(action)) {
+    return invalid(res, 'Không thể tự khóa hoặc đổi quyền tài khoản đang đăng nhập.');
+  }
+  let patch;
+  if (action === 'SET_ROLE' && ['USER', 'ADMIN'].includes(body.role)) {
+    patch = { role: body.role };
+  } else if (action === 'SET_BANNED' && typeof body.isBanned === 'boolean') {
+    patch = { is_banned: body.isBanned };
+  } else if (action === 'SET_VERIFIED' && typeof body.isVerified === 'boolean') {
+    patch = { is_verified_seller: body.isVerified };
+  } else {
+    return invalid(res, 'Thao tác hoặc giá trị không hợp lệ.');
+  }
+  const result = await request(`/rest/v1/profiles?id=eq.${userId}&select=id`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch)
+  });
+  const changed = result.ok ? await result.json() : null;
+  if (!Array.isArray(changed) || changed.length !== 1 || changed[0]?.id !== userId.toLowerCase()) {
+    return res.status(502).json({ error: 'Không cập nhật được tài khoản.' });
+  }
+  return res.status(200).json({ ok: true, ...patch });
 }

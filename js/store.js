@@ -217,6 +217,7 @@
         const values = new Map(!error && Array.isArray(data) ? data.filter(Boolean).map(r => [r.key, r.value]) : []);
         for (const key of ['brand', 'posting', 'shipping_policy']) state.settings[key] = { ...DEF[key], ...values.get(key) };
         state.settings.contact = shopContact(values.get('contact'));
+        state.settings.youtube_channel_id = values.get('youtube_channel_id') || '';
         state.v3Ready = values.get('v3_flagship') === true;
         applyAccentColor();
       });
@@ -528,6 +529,15 @@
   const loginRequired = 'Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại rồi thử tải lên.';
   const failed = message => ({ ok: false, message });
 
+  // Evidence from actual uploads only. No test file, path, or error text is saved.
+  function getUploadStatus(status) {
+    const key = `ccmb_upload:${window.CCMB_SUPABASE_CONFIG?.url}:${state.user?.id}`;
+    try {
+      if (status) localStorage.setItem(key, status);
+      return localStorage.getItem(key);
+    } catch { return null; }
+  }
+
   function uploadError(error) {
     const code = Number(error?.statusCode || error?.status);
     const text = [error?.message, error?.error, error?.code, error?.cause?.message].join(' ');
@@ -538,8 +548,10 @@
       return 'Định dạng chưa được hỗ trợ. Dùng JPG, PNG, WebP hoặc MP4, WebM, MOV.';
     if (/bucket.*(not found|does not exist)|nosuchbucket/i.test(text))
       return 'Chưa có bucket listings. Nhờ Admin chạy migration_storage_rls_fix.sql.';
-    if (code === 403 || /row.level security|permission denied|forbidden|accessdenied|42501/i.test(text))
+    if (code === 403 || /row.level security|\bRLS\b|permission denied|forbidden|accessdenied|42501/i.test(text)) {
+      getUploadStatus('denied');
       return 'Storage từ chối tải lên. Hãy đăng nhập lại hoặc nhờ Admin kiểm tra quyền và chạy migration_storage_rls_fix.sql.';
+    }
     if (/network|fetch|timeout|load failed|offline|connection/i.test(text) || code >= 500)
       return 'Không kết nối được Storage. Kiểm tra mạng rồi thử lại.';
     return 'Chưa tải được tệp. Vui lòng thử lại hoặc liên hệ quản trị viên.';
@@ -572,6 +584,7 @@
       const result = await bucket.upload(path, file, { contentType: mime, upsert: false });
       if (result.error) return failed(uploadError(result.error));
       if (state.user?.id !== uid) return failed(loginRequired);
+      getUploadStatus('ok');
       const url = bucket.getPublicUrl(path).data?.publicUrl;
       return url ? { ok: true, url } : failed('Không lấy được đường dẫn tệp vừa tải.');
     } catch (error) {
@@ -667,6 +680,22 @@
     if (error) return { ok: false, message: error.message };
     await Promise.all([refreshPublicData(), refreshUserData()]);
     return { ok: true, data };
+  }
+
+  // Compare the previous URL atomically: another admin may have edited it since preview.
+  async function attachYouTube(id, previous, videoId) {
+    if (!sb || state.user?.role !== 'ADMIN' || !id || !/^[\w-]{11}$/.test(videoId)) return false;
+    const video_url = 'https://www.youtube.com/watch?v=' + videoId;
+    const query = sb.from('listings').update({ video_url }).eq('id', id);
+    const guard = previous == null ? query.is('video_url', null) : query.eq('video_url', previous);
+    const { data, error } = await guard.select('id').maybeSingle();
+    if (error || !data) return false;
+    for (const rows of [state.adminListings, state.listings, state.myListings]) {
+      const row = rows.find(item => item.id === id);
+      if (row) row.video_url = video_url;
+    }
+    emit();
+    return true;
   }
 
   async function patchListing(id, patch) {
@@ -1230,7 +1259,7 @@
     if (key === 'contact') value = shopContact(value);
     const { error } = await sb.from('site_settings').upsert({ key, value, updated_at: new Date().toISOString() });
     if (error) return { ok: false, message: error.message };
-    state.settings[key] = Object.assign({}, DEF[key] || {}, value);
+    state.settings[key] = key === 'youtube_channel_id' ? value : Object.assign({}, DEF[key] || {}, value);
     applyAccentColor();
     emit();
     return { ok: true };
@@ -1451,6 +1480,7 @@
 
   window.CCMBStore = {
     getState: () => state,
+    getUploadStatus: () => getUploadStatus(),
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     init, ensureGuides, refreshPublicData,
     revalidateSession,
@@ -1468,7 +1498,7 @@
     signIn, signUp, signOut, updateProfile,
     uploadListingImage, uploadListingVideo, uploadFeedbackImage, uploadGuideImage, drawPhotoWatermark, canvasToBestBlob,
     scanOrphanStorage, deleteOrphanStoragePaths, extractStoragePath,
-    saveListing, patchListing, bulkPatchListings, deleteListing, incrementView,
+    saveListing, attachYouTube, patchListing, bulkPatchListings, deleteListing, incrementView,
     fetchAdminGuides, saveGuide, deleteGuide,
     trackContactClick: (listingId, channel) => {
       if (!sb || !listingId || (channel !== 'zalo' && channel !== 'call')) return;

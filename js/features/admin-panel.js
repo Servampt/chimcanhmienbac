@@ -77,7 +77,119 @@
     return '\uFEFF' + lines.join('\r\n');
   }
 
-  function render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal }) {
+  function caption(rows, S) {
+    const batch = rows.length > 1;
+    const clean = value => String(value || '').replace(/\s+/g, ' ').trim();
+    const { contact_name, hotline } = S.getState().settings.contact;
+    const items = rows.map((row, i) => {
+      const rate = window.CCMBUtil.discount(row);
+      const price = S.formatVND(row.price, row.price_negotiable) + (rate ? ` (-${rate.toLocaleString('vi-VN')}%)` : '');
+      const name = `[${clean(row.code || row.id)}] ${clean(row.title)}`;
+      const link = `${location.origin}/share?id=${encodeURIComponent(row.id)}`;
+      if (batch) return `${i + 1}. ${name} — ${price}\n${link}`;
+      const bp = row.bird_profile || {};
+      const profile = [row.bird_traits, bp.tameness, bp.origin, bp.plumage, bp.diet, bp.style, bp.notes].map(clean).filter(Boolean);
+      return [name, [window.CCMB_LABELS.status[row.status], ...profile].filter(Boolean).join(' · '), `Giá: ${price}`, link].filter(Boolean).join('\n');
+    });
+    return [batch ? 'Lô chim hôm nay • Giao lưu cùng anh em miền Bắc' : 'Mời anh em giao lưu tại Hà Nội', ...items,
+      `Hà Nội · Nhận gửi xe các tỉnh miền Bắc\nZalo / gọi ${contact_name} — ${hotline}`].join('\n\n');
+  }
+
+  function bindYouTube(body, rows, { S, showToast, openConfirmModal }) {
+    const input = body.querySelector('#yt-channel');
+    const results = body.querySelector('#yt-results');
+    const sync = body.querySelector('#yt-sync');
+    const save = body.querySelector('#yt-save');
+    const valid = id => /^UC[a-zA-Z0-9_-]{22}$/.test(id);
+    const key = 'ccmb:youtube_channel_id';
+    input.value = S.getState().settings.youtube_channel_id || '';
+    try {
+      const local = localStorage.getItem(key);
+      if (valid(local)) {
+        input.value = local;
+        results.textContent = 'Đang dùng ID chỉ lưu trên trình duyệt này.';
+      }
+    } catch { /* Browser storage may be disabled. */ }
+    input.oninput = () => results.replaceChildren();
+    save.onclick = async () => {
+      const id = input.value.trim();
+      if (!valid(id)) return showToast('ID kênh cần 24 ký tự, bắt đầu bằng UC.');
+      save.disabled = input.disabled = sync.disabled = true;
+      try {
+        const res = await S.saveSetting('youtube_channel_id', id);
+        if (!res.ok) throw new Error();
+        try { localStorage.removeItem(key); } catch { /* Saved remotely. */ }
+        results.textContent = 'Đã lưu ID kênh cho shop.';
+      } catch {
+        try {
+          localStorage.setItem(key, id);
+          results.textContent = 'Không lưu được lên website. ID chỉ lưu trên trình duyệt này.';
+        } catch { results.textContent = 'Không lưu được ID. Bạn vẫn có thể đồng bộ ngay.'; }
+      } finally { save.disabled = input.disabled = sync.disabled = false; }
+    };
+    sync.onclick = async () => {
+      const channelId = input.value.trim();
+      if (!valid(channelId)) return showToast('ID kênh cần 24 ký tự, bắt đầu bằng UC.');
+      const token = S.getState().session?.access_token;
+      if (!token) return showToast('Vui lòng đăng nhập lại.');
+      save.disabled = input.disabled = sync.disabled = true;
+      results.textContent = 'Đang đọc kênh YouTube…';
+      try {
+        const response = await fetch('/api/sync-youtube', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ channelId })
+        });
+        const { videos, error } = await response.json();
+        if (!response.ok) { results.textContent = error || 'Không đọc được kênh.'; return; }
+        const clips = videos.filter(v => /^[\w-]{11}$/.test(v.videoId));
+        const options = rows.map(l => `<option value="${esc(l.id)}">${esc(l.code || l.id)} · ${esc(l.title)}</option>`).join('');
+        results.innerHTML = clips.map(v => `
+          <div class="yt-clip">
+            <img width="104" height="64" loading="lazy" alt="" src="https://i.ytimg.com/vi/${v.videoId}/default.jpg">
+            <div><a href="https://www.youtube.com/watch?v=${v.videoId}" target="_blank" rel="noopener noreferrer">${esc(v.title)}</a>
+              <div class="text-muted">${esc(new Date(v.published).toLocaleDateString('vi-VN'))}</div></div>
+            <select class="select" aria-label="Tin gắn clip ${esc(v.title)}"><option value="">Chọn tin…</option>${options}</select>
+            <button class="btn btn-sm btn-primary" type="button">Gắn vào tin</button>
+          </div>`).join('') || 'Kênh chưa có clip công khai.';
+        const byId = new Map(rows.map(l => [l.id, l]));
+        const controls = [...results.children].map((el, i) => {
+          const v = clips[i], select = el.querySelector('select'), button = el.querySelector('button');
+          const matches = rows.filter(l => v.code && l.code?.toUpperCase() === v.code);
+          const linked = rows.find(l => window.CCMBUtil.video(l.video_url)?.id === v.videoId);
+          select.value = linked?.id || (matches.length === 1 ? matches[0].id : '');
+          const refresh = () => {
+            const row = byId.get(select.value);
+            const same = window.CCMBUtil.video(row?.video_url)?.id === v.videoId;
+            button.disabled = !row || same;
+            button.textContent = same ? 'Đã gắn' : 'Gắn vào tin';
+          };
+          select.onchange = refresh;
+          refresh();
+          button.onclick = () => {
+            const row = byId.get(select.value);
+            if (!row) return;
+            const previous = row.video_url;
+            openConfirmModal({
+              title: previous ? 'Thay video hiện có?' : 'Gắn clip YouTube?',
+              message: `“${v.title}” → [${row.code || row.id}] ${row.title}.${previous ? ' Video đang có sẽ bị thay thế.' : ''}`,
+              confirmLabel: previous ? 'Thay video' : 'Gắn vào tin', danger: Boolean(previous),
+              onConfirm: async () => {
+                const ok = await S.attachYouTube(row.id, previous, v.videoId).catch(() => false);
+                if (!ok) return showToast('Không thể gắn. Hãy tải lại để kiểm tra tin và quyền cập nhật.');
+                controls.forEach(update => update());
+                showToast('Đã gắn clip vào tin.');
+              }
+            });
+          };
+          return refresh;
+        });
+      } catch { results.textContent = 'Không thể đồng bộ. Kiểm tra kết nối và thử lại.'; }
+      finally { save.disabled = input.disabled = sync.disabled = false; }
+    };
+  }
+
+  function render(ui) {
+    const { appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal } = ui;
     const st = S.getState();
     if (!st.user?.id || st.user.role !== 'ADMIN') {
       appEl.innerHTML = `
@@ -97,13 +209,13 @@
     if (activeTab === 'users' && !st.adminUsersLoaded) {
       S.fetchAdminUsers().then(() => {
         if (st.adminUsersLoaded && location.hash.startsWith('#/admin') && activeTab === 'users') {
-          render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+          render(ui);
         }
       });
     }
 
     const rerender = () => {
-      if (location.hash.split('?')[0] === '#/admin') render({ appEl, S, showToast, openModal, closeModal, openConfirmModal, openAuthModal });
+      if (location.hash.split('?')[0] === '#/admin') render(ui);
     };
     const allListings = st.adminListings.length ? st.adminListings : st.listings;
     const countPending = allListings.filter((l) => l.status === 'PENDING').length;
@@ -197,7 +309,7 @@
             const hasClicks = allListings.some((l) => typeof l.contact_clicks === 'number');
             const totalViews = allListings.reduce((sum, l) => sum + (Number(l.view_count) || 0), 0);
             if (!hasClicks) {
-              return `<p class="text-muted mt-1 mb-0">Tổng lượt xem hiện tại: <strong class="tabular">${totalViews.toLocaleString('vi-VN')}</strong>. Chưa có dữ liệu <code>contact_clicks</code> (chạy <code>supabase/migration_final_polish.sql</code> để bắt đầu đo lượt bấm Zalo/Gọi).</p>`;
+              return `<p class="text-muted mt-1 mb-0">Tổng lượt xem hiện tại: <strong class="tabular">${totalViews.toLocaleString('vi-VN')}</strong>. Chưa có số liệu lượt liên hệ. Xem Trạng thái hệ thống bên dưới.</p>`;
             }
             const totalClicks = allListings.reduce((sum, l) => sum + (Number(l.contact_clicks) || 0), 0);
             const ctr = totalViews > 0 ? ((totalClicks / totalViews) * 100).toFixed(1) : '0.0';
@@ -240,6 +352,7 @@
           </p>
         </div>
       `;
+      window.CCMBSystemStatus?.mount(body, S);
       body.querySelectorAll('[data-health]').forEach((btn) => btn.addEventListener('click', () => {
         listingFilter.health = btn.dataset.health || '';
         listingFilter.status = listingFilter.health === 'pending' ? 'PENDING' : '';
@@ -366,7 +479,19 @@
         return true;
       });
       body.innerHTML = `
+        <details class="card-panel mb-2 yt-panel">
+          <summary><strong>Đồng bộ clip YouTube</strong></summary>
+          <p class="text-muted mt-1">Thêm [MÃ-TIN] vào tiêu đề clip để gợi ý đúng tin. Chỉ gắn sau khi bạn xác nhận.</p>
+          <label for="yt-channel">YouTube Channel ID (UC...)</label>
+          <div class="admin-toolbar mt-1">
+            <input class="input" id="yt-channel" placeholder="UC…" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn btn-outline btn-sm" id="yt-save">Lưu ID</button>
+            <button type="button" class="btn btn-primary btn-sm" id="yt-sync">Đồng bộ clip mới</button>
+          </div>
+          <div id="yt-results" aria-live="polite"></div>
+        </details>
         <div class="admin-toolbar">
+          <button type="button" class="btn btn-outline btn-sm" data-caption-batch>Copy bài lô chim hôm nay</button>
           <input class="input" id="adm-lq" placeholder="Tìm mã tin, tiêu đề, khu vực..." value="${esc(listingFilter.q)}" />
           <select class="select" id="adm-ls">
             <option value="">Tất cả trạng thái</option>
@@ -389,13 +514,14 @@
             <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-unpin">Bỏ ghim</button>
             <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-lock">Khóa BL</button>
             <button type="button" class="btn btn-outline btn-sm" id="adm-bulk-unlock">Mở BL</button>
+            <button type="button" class="btn btn-outline btn-sm" data-caption-batch>Copy bài lô chim hôm nay</button>
             <button type="button" class="btn btn-accent btn-sm" data-bulk-poster id="adm-bulk-poster">Poster Lô Chim (2–4)</button>
             <button type="button" class="btn btn-danger btn-sm" id="adm-bulk-reject">Từ chối</button>
           </div>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th><input type="checkbox" id="adm-sel-all" /></th><th>Tin đăng</th><th>Loại</th><th>Giá</th><th>Lượt bấm LH</th><th>Khu vực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th><input type="checkbox" id="adm-sel-all" ${filtered.length && filtered.every(l => selectedIds.has(l.id)) ? 'checked' : ''} /></th><th>Tin đăng</th><th>Loại</th><th>Giá</th><th>Lượt bấm LH</th><th>Khu vực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
               ${filtered.length ? filtered.map((l) => `
                 <tr>
@@ -413,6 +539,7 @@
                   <td>
                     <div class="flex-gap" style="gap:4px;">
                       ${l.status === 'PENDING' ? `<button class="btn btn-sm btn-primary" data-ok="${esc(l.id)}">Duyệt</button>` : ''}
+                      <button class="btn btn-sm btn-outline" data-caption="${esc(l.id)}">Copy bài rao</button>
                       <button class="btn btn-sm btn-outline" data-pin="${esc(l.id)}" data-pinned="${l.is_pinned ? '1' : '0'}">${l.is_pinned ? 'Bỏ ghim' : 'Ghim'}</button>
                       <button class="btn btn-sm btn-outline" data-cmlock="${esc(l.id)}" data-locked="${l.comments_locked ? '1' : '0'}">${l.comments_locked ? 'Mở BL' : 'Khóa BL'}</button>
                       <button class="btn btn-sm btn-outline" data-sold="${esc(l.id)}" data-st="${esc(l.status)}">${l.status === 'SOLD' ? 'Mở bán' : 'Đã bán'}</button>
@@ -429,6 +556,20 @@
           </table>
         </div>
       `;
+      bindYouTube(body, allListings, ui);
+      body.querySelectorAll('[data-caption]').forEach(btn => btn.onclick = () => {
+        const row = allListings.find(l => l.id === btn.dataset.caption);
+        if (row) ui.copyText(caption([row], S), 'Đã sao chép bài rao.');
+      });
+      body.querySelectorAll('[data-caption-batch]').forEach(btn => btn.onclick = () => {
+        const birds = allListings.filter(l => l.status === 'APPROVED' && l.item_type === 'BIRD');
+        const rows = selectedIds.size ? birds.filter(l => selectedIds.has(l.id))
+          : birds.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 6);
+        if (rows.length < 2 || rows.length > 6 || (selectedIds.size && rows.length !== selectedIds.size)) {
+          return showToast('Cần 2–6 tin chim đang bán. Bỏ chọn để dùng các tin mới nhất.');
+        }
+        ui.copyText(caption(rows, S), 'Đã sao chép bài lô chim.');
+      });
       document.getElementById('adm-clear-health')?.addEventListener('click', () => { listingFilter.health = ''; rerender(); });
       document.getElementById('adm-lq').addEventListener('change', (e) => { listingFilter.q = e.target.value; rerender(); });
       document.getElementById('adm-ls').addEventListener('change', (e) => { listingFilter.status = e.target.value; rerender(); });
@@ -439,6 +580,7 @@
       const syncBulkBar = () => {
         const bar = document.getElementById('adm-bulk-bar');
         if (!bar) return;
+        document.getElementById('adm-sel-all').checked = filtered.length > 0 && filtered.every(l => selectedIds.has(l.id));
         bar.hidden = !selectedIds.size;
         const lbl = bar.querySelector('strong');
         if (lbl) lbl.textContent = `Đã chọn ${selectedIds.size} tin`;

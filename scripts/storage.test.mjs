@@ -50,11 +50,12 @@ function fixture(paths = [path]) {
     storage: { from(name) { assert.equal(name, 'listings'); return bucket; } },
     async rpc(name) { assert.equal(name, 'is_admin'); return { data: !options.denied }; },
     from(table) {
-      let fields, exact, order, id, update, deleting;
+      let fields, exact, order, id, update, deleting, previousVideo;
       const query = {
         select(str, opts) { fields = str.split(','); exact = opts?.count; return query; },
         order(column) { order = column; return query; },
-        eq(key, value) { if (key === 'id') id = value; return query; },
+        eq(key, value) { if (key === 'id') id = value; if (key === 'video_url') previousVideo = value; return query; },
+        is(key, value) { assert.equal(key, 'video_url'); assert.equal(value, null); previousVideo = value; return query; },
         update(patch) { update = patch; return query; },
         delete() { deleting = true; return query; },
         abortSignal() { return query; }, in() { return query; }, limit() { return query; },
@@ -65,6 +66,7 @@ function fixture(paths = [path]) {
         async single() {
           const row = rows[table].find(r => r.id === id);
           if (options.failWrite || !row) return { error: { message: 'not updated' } };
+          if (previousVideo !== undefined && previousVideo !== row.video_url) return { data: null };
           if (deleting) rows[table] = rows[table].filter(r => r !== row);
           if (update) Object.assign(row, update);
           return { data: structuredClone(row) };
@@ -328,4 +330,21 @@ test('settings and listings have separate deadlines; a retry restores the feed',
   await store.refreshPublicData();
   assert(!state.error && !state.loading && !state.v3Ready);
   assert.equal(state.listings.length, 1);
+});
+
+test('YouTube update requires ADMIN and unchanged previous URL, including null', async () => {
+  const {store, state, rows} = fixture();
+  const original = { ...listing('bird'), video_url: null, status: 'REJECTED' };
+  rows.listings = [structuredClone(original)];
+  state.adminListings = [structuredClone(original)];
+  const attach = previous => store.attachYouTube('bird', previous, 'fixture1234');
+  state.user.role = 'USER';
+  assert.equal(await attach(null), false);
+  state.user.role = 'ADMIN';
+  assert.equal(await attach('stale'), false);
+  assert.deepEqual(rows.listings[0], original);
+  assert.equal(await attach(null), true);
+  assert.equal(await attach(null), false);
+  assert.deepEqual(rows.listings[0], { ...original, video_url: 'https://www.youtube.com/watch?v=fixture1234' });
+  assert.deepEqual(state.adminListings[0], rows.listings[0]);
 });

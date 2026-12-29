@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import admin from '../api/admin.js';
+import syncYoutube from '../api/sync-youtube.js';
+const channelId = 'UC' + 'aB_9-'.repeat(4) + 'YZ';
 import config from '../api/public-config.js';
 import share from '../api/share.js';
 import sitemap from '../api/sitemap.js';
@@ -34,14 +36,20 @@ async function invoke(handler, options = {}, expected = 200) {
   await handler({ method: 'GET', ...options, headers }, res);
   assert.equal(res.code, expected, JSON.stringify(res.body)?.slice(0, 140));
   assert.doesNotMatch(JSON.stringify(res), /spoof\.invalid|offline-private-marker|SUPABASE_|Error:|stack trace/);
+  const privileged = handler === admin || handler === syncYoutube;
   for (const { url, init } of calls) {
-    assert.equal(url.origin, base);
     assert.equal(init.redirect, 'error');
     assert.ok(init.signal instanceof AbortSignal);
-    assert.equal(init.headers.apikey, handler === admin ? service : anon);
-    if (handler !== admin) assert.equal(init.headers.Authorization, undefined);
+    if (handler === syncYoutube && url.origin !== base) {
+      assert.equal(url.href, `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`);
+      assert.equal(init.headers, undefined);
+      continue;
+    }
+    assert.equal(url.origin, base);
+    assert.equal(init.headers.apikey, privileged ? service : anon);
+    if (!privileged) assert.equal(init.headers.Authorization, undefined);
   }
-  if (handler === admin || handler === share || handler === sitemap) assert.match(res.headers['cache-control'], /no-store/);
+  if (privileged || handler === share || handler === sitemap) assert.match(res.headers['cache-control'], /no-store/);
   if (handler === share && expected === 200 && res.body) {
     const redirect = res.body.match(/http-equiv="refresh" content="0;url=([^"]+)"/)[1];
     assert.equal(new URL(redirect, origin).origin, origin);
@@ -239,6 +247,53 @@ async function adminTests() {
   await invoke(admin, { headers: { 'x-vercel-forwarded-for': '192.0.2.2' } }, 401);
 }
 
+async function youtubeTests() {
+  const headers = { authorization: 'Bearer offline-user' };
+  const sync = (value, status = 200) => invoke(syncYoutube, { method: 'POST', headers, body: { channelId: value } }, status);
+  let profile = { id, role: 'USER', is_banned: false };
+  let feed = '<feed></feed>';
+  upstream = url => {
+    if (url.pathname === '/auth/v1/user') return json({ id, user_metadata: { role: 'ADMIN' } });
+    if (url.pathname === '/rest/v1/profiles') return json([profile]);
+    return new Response(feed);
+  };
+  await invoke(syncYoutube, {}, 401);
+  assert.equal(calls.length, 0);
+  await sync(channelId, 403);
+  assert.equal(calls.length, 2);
+  profile = { ...profile, role: 'ADMIN', is_banned: true };
+  await sync(channelId, 403);
+  assert.equal(calls.length, 2);
+  profile.is_banned = false;
+  await invoke(syncYoutube, { headers }, 405);
+  for (const bad of [null, [channelId], 'https://example.invalid/', channelId + '&extra=x', channelId + '\n', channelId.slice(1), 'UC../' + 'a'.repeat(19)]) {
+    await sync(bad, 400);
+    assert.equal(calls.length, 2);
+  }
+  assert.deepEqual((await sync(channelId)).body.videos, []);
+  const entry = day => `<entry><yt:videoId>abc_1234-${day}</yt:videoId><title>[ma-tin] Hót &amp; &#x1F426; &lt;b&gt;</title>
+    <published>2026-01-${day}T12:00:00+07:00</published><media:group><media:title>ignore</media:title><media:thumbnail url="https://example.invalid/"/></media:group></entry>`;
+  feed = `<?xml version="1.0" encoding="UTF-8"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"><title>Channel</title>
+    ${Array.from({ length: 16 }, (_, i) => entry(String(i + 1).padStart(2, '0'))).join('')}
+    ${entry('17').replace('abc_1234-17', '../invalid!')}${entry('16')}</feed>`;
+  const { videos } = (await sync(channelId)).body;
+  assert.equal(videos.length, 15);
+  assert.deepEqual(videos[0], { videoId: 'abc_1234-16', url: 'https://www.youtube.com/watch?v=abc_1234-16',
+    thumbnail: 'https://i.ytimg.com/vi/abc_1234-16/hqdefault.jpg', title: '[ma-tin] Hót & 🐦 b', published: '2026-01-16T05:00:00.000Z', code: 'MA-TIN' });
+  assert.equal(videos.at(-1).videoId, 'abc_1234-02');
+  feed = `<feed><!-- ignore -->${entry('01').replace(/<title>.*?<\/title>/, '<title><![CDATA[Chào & bạn]]></title>')}</feed>`;
+  const [plain] = (await sync(channelId)).body.videos;
+  assert.equal(plain.title, 'Chào & bạn');
+  assert.equal(plain.code, '');
+  for (feed of ['', '<html>oops</html>', '<feed><entry></feed>', '<feed><entry></entry>', '<!DOCTYPE feed [<!ENTITY x SYSTEM "file:///example">]><feed></feed>', 'a'.repeat(1048577)]) {
+    await sync(channelId, 502);
+    assert.equal(calls.length, 3);
+  }
+  upstream = () => { throw Error(service); };
+  await sync(channelId, 502);
+  assert.equal(calls.length, 1);
+}
+
 function qrTests() {
   const require = createRequire(import.meta.url);
   let jsQR;
@@ -274,8 +329,9 @@ try {
     return upstream(url, init);
   };
   await publicTests();
+  await youtubeTests();
   await adminTests();
-  console.log(`OK API: ${checked} offline requests (share, sitemap, public-config, admin)`);
+  console.log(`OK API: ${checked} offline requests (share, sitemap, public-config, admin, sync-youtube)`);
 } finally {
   globalThis.fetch = originalFetch;
   process.env = originalEnv;

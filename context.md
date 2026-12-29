@@ -1,4 +1,4 @@
-# chimcanhmienbac · V5.5 · Light Atelier
+# chimcanhmienbac · V6 · Light Atelier
 
 Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: https://chimcanhmienbac.vercel.app
 - Repo: https://github.com/Servampt/chimcanhmienbac · `main`, Vercel, không build step.
@@ -10,7 +10,7 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `index.html`: khung tĩnh, metadata, JSON-LD `PetStore`/`LocalBusiness`, header/footer, modal, lightbox zoom `2.5x`, bottom nav.
 - `styles.css`: light mode, `@layer tokens, base, layout, components, views, utilities`, `content-visibility: auto`.
 - `assets/atelier.webp`, `species.webp`, `bamboo.svg`: minh họa thương hiệu, không phải ảnh tin rao.
-- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb25`.
+- `manifest.webmanifest`: standalone, icon PNG 192/512. Cache version: `20261230-ccmb26`.
 - `js/util.js`: sanitize URL/ảnh/video, tính giảm giá `original_price` (`-X%`).
 - `js/icons.js`, `js/config.js`, `js/supabase-client.js`, `js/store.js`: icons, cấu hình, Supabase JS v2, state/Auth/CRUD/Storage/cleanup/guides/bulk.
 - `js/app.js`: hash router, `startViewTransition`, prefetch route công khai (`#/clip`, `#/cam-nang`), lightbox zoom/pan, guard, tìm kiếm IME.
@@ -28,7 +28,11 @@ Boutique chim cảnh và phụ kiện tại Hà Nội & miền Bắc. Live: http
 - `js/features/share-card.js`: Canvas PNG 3 mẫu đơn (kèm `-X%` + QR), **Poster Lô Chim (2–4 tin)** và **Phiếu Xác Nhận Cọc / Gửi Chim** `1080×1350` (cục bộ, không lưu SĐT/địa chỉ khách).
 - `js/features/admin-panel.js`: lazy-load sau xác thực ADMIN ở `#/admin`; Sức khỏe dữ liệu (`base64`, thiếu ảnh/video/profile), Bulk Actions, tab Cẩm nang CRUD.
 
+- `js/features/system-status.js`: Tổng quan ADMIN chỉ đọc trạng thái migration; Storage dựa trên lịch sử tải thật, không thử ghi.
+- Bài đăng: copy bài rao/lô 2–6 tin chim đang bán; lưu `site_settings.youtube_channel_id` (nếu không lưu được, dùng localStorage trên trình duyệt hiện tại). Gợi ý theo `[MÃ-TIN]`, xác nhận trước khi thay URL.
+
 ## Backend, SQL và an toàn
+- `api/sync-youtube.js`: POST ADMIN `{ channelId }`, đọc tối đa 15 clip RSS YouTube, không API key hay tải video lên Storage.
 - `vercel.json`: rewrite `/share` → `/api/share`, `/sitemap.xml` → `/api/sitemap`. `robots.txt` mở index & trỏ sitemap.
 - `api/_public.js`: helper canonical origin & đọc công khai có timeout.
 - `api/share.js`: OG + JSON-LD (`Product`/`Offer` cho tin đang bán/cọc, `Article` cho guide), escape chống `</script>`.

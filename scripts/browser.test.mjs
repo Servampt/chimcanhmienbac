@@ -168,6 +168,40 @@ async function run() {
         await page.locator('#open-matcher').click();
         await page.waitForFunction(()=>!!window.CCMB_Matcher);
       }
+      if (width===390) {
+        // Local Admin workflow: no real credentials, clipboard or database writes.
+        page.setDefaultTimeout(5000);
+        await page.route('**/api/sync-youtube', route => route.fulfill({json:{videos:[{
+          videoId:'fixture1234', title:'[TEST-2] <img src=x onerror=window.xss=1>', published:'2026-01-01T00:00:00Z', code:'TEST-2'
+        }]}}));
+        await page.evaluate(()=>{
+          const S=window.CCMBStore, st=S.getState();
+          st.user={id:'fixture',role:'ADMIN'};
+          st.session={access_token:'fixture'};
+          st.listings[0].original_price=2469134;
+          Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});
+          S.attachYouTube=async (...args)=>{window.attached=args; return true;};
+          location.hash='#/admin';
+        });
+        await page.locator('[data-atab="listings"]').click();
+        await page.locator('[data-caption="test-1"]').click();
+        const caption=await page.evaluate(()=>window.copied);
+        for(const part of ['TEST-1','-50%','Ms Phượng — 0985290542','/share?id=test-1']) assert(caption.includes(part),caption);
+        await page.locator('#adm-sel-all').check();
+        await page.locator('#adm-bulk-bar [data-caption-batch]').click();
+        assert.equal((await page.evaluate(()=>window.copied)).split('/share?id=').length,3);
+        await page.locator('.yt-panel summary').click();
+        await page.fill('#yt-channel','UC'+'a'.repeat(22));
+        await page.click('#yt-sync');
+        assert.equal(await page.locator('.yt-clip select').inputValue(),'test-2');
+        assert(!await page.evaluate(()=>window.xss || document.documentElement.scrollWidth>innerWidth));
+        await page.click('.yt-clip button');
+        await page.click('button.btn[data-close-modal]');
+        assert.equal(await page.evaluate(()=>window.attached),undefined);
+        await page.click('.yt-clip button');
+        await page.click('#ccmb-confirm-ok');
+        assert.deepEqual(await page.evaluate(()=>window.attached),['test-2','https://www.tiktok.com/player/v1/1234567890123456789','fixture1234']);
+      }
       await page.close();
     }
     if(out)writeFileSync(join(out,'sizes.json'),JSON.stringify(snapshots,null,2));

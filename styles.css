@@ -291,6 +291,15 @@ button, input, select, textarea { font:inherit; color:inherit }
 .stat-card .val { font-size:1.3rem; font-weight:800; line-height:1.1 }
 .stat-card .lbl { font-size:0.8rem; color:var(--text-muted) }
 .admin-toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px }
+.yt-panel { min-width:0; overflow-wrap:anywhere }
+.yt-panel summary { cursor:pointer }
+.yt-clip { display:grid; grid-template-columns:104px minmax(0,1fr) minmax(150px,30%) auto; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--border) }
+.yt-clip img { border-radius:8px; object-fit:cover }
+.yt-clip .select { min-width:0; width:100% }
+@media (max-width:760px) {
+  .yt-clip { grid-template-columns:104px minmax(0,1fr) }
+  .yt-clip :is(select,button) { grid-column:1/-1 }
+}
 .admin-toolbar .input { max-width:280px }
 .admin-toolbar .select { max-width:190px }
 .table-wrap { width:100%; overflow-x:auto; background:#fff; border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow-card) }
